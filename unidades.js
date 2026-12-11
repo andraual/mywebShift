@@ -97,6 +97,11 @@
                                     grupoFimSemana.style.display = 'block';
                                     document.getElementById('unidadeValorHoraFimSemana').value = data.valorHoraFimSemana;
                                 }
+
+                                const tomador = data.tomador || {};
+                                document.getElementById('unidadeTomadorDocumento').value = tomador.documento || '';
+                                document.getElementById('unidadeTomadorNome').value = tomador.nome || '';
+                                document.getElementById('unidadeTomadorEmail').value = tomador.email || '';
                             }
                         });
                 }
@@ -154,6 +159,41 @@
                 // Remove o campo se existia antes e agora está desmarcado
                 unidadeData.valorHoraFimSemana = firebase.firestore.FieldValue.delete();
             }
+
+            const tomadorDocumento = String(document.getElementById('unidadeTomadorDocumento').value || '').replace(/\D/g, '');
+            const tomadorNome = document.getElementById('unidadeTomadorNome').value.trim();
+            const tomadorEmail = document.getElementById('unidadeTomadorEmail').value.trim();
+            const temTomador = Boolean(tomadorDocumento || tomadorNome || tomadorEmail);
+
+            if (temTomador) {
+                if (!tomadorDocumento) {
+                    alert('Informe o CPF/CNPJ do tomador ou deixe todos os campos do tomador vazios.');
+                    return;
+                }
+                const validadores = window.FiscalValidators || {};
+                const documentoValido = tomadorDocumento.length === 11
+                    ? (!validadores.validarCpf || validadores.validarCpf(tomadorDocumento))
+                    : (tomadorDocumento.length === 14 && (!validadores.validarCnpj || validadores.validarCnpj(tomadorDocumento)));
+                if (!documentoValido) {
+                    alert('CPF/CNPJ do tomador inválido.');
+                    return;
+                }
+                if (!tomadorNome) {
+                    alert('Informe o nome/razão social do tomador.');
+                    return;
+                }
+                if (tomadorEmail && validadores.validarEmail && !validadores.validarEmail(tomadorEmail)) {
+                    alert('E-mail do tomador inválido.');
+                    return;
+                }
+                unidadeData.tomador = {
+                    documento: tomadorDocumento,
+                    nome: tomadorNome,
+                    email: tomadorEmail
+                };
+            } else if (unidadeId) {
+                unidadeData.tomador = firebase.firestore.FieldValue.delete();
+            }
             
             try {
                 const unidadesRef = db.collection('users').doc(user.uid).collection('unidades');
@@ -205,12 +245,17 @@
                     const infoValor = temFimSemana 
                         ? `Dia útil: R$ ${Number(data.valorHora).toFixed(2)}/h | Fim de semana: R$ ${Number(data.valorHoraFimSemana).toFixed(2)}/h`
                         : `R$ ${Number(data.valorHora).toFixed(2)}/hora`;
+                    const tomador = data.tomador || {};
+                    const infoTomador = tomador.nome
+                        ? `Tomador: ${esc(tomador.nome)}${tomador.documento ? ' — ' + esc(window.NfseMoney && window.NfseMoney.formatarDocumento ? window.NfseMoney.formatarDocumento(tomador.documento) : tomador.documento) : ''}`
+                        : 'Tomador não cadastrado para NFS-e.';
                     
                     html += `
                         <div class="unidade-item">
                             <div class="unidade-info">
                                 <h4>${esc(data.nome)}</h4>
                                 <p>${infoValor}</p>
+                                <p class="unidade-tomador-info">${infoTomador}</p>
                             </div>
                             <div class="unidade-acoes">
                                 <button class="btn-editar" onclick="abrirModalUnidade('${data.id}')">Editar</button>

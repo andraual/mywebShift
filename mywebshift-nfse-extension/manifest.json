@@ -1,0 +1,58 @@
+{
+  "name": "MyShift NFS-e",
+  "version": "1.0.0",
+  "manifest_version": 3,
+  "description": "Extensão MyShift para preenchimento assistido de DPS/NFS-e no Emissor Nacional",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "tabs"
+  ],
+  "optional_permissions": [
+    "webNavigation",
+    "declarativeContent"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.nfse.gov.br/*",
+        "https://*.sefin.nfse.gov.br/*"
+      ],
+      "js": [
+        "content.bundle.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://mywebshift.web.app/*",
+        "https://mywebshift.firebaseapp.com/*",
+        "https://www.myshift.com.br/*"
+      ],
+      "js": [
+        "myshift-bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/ms-16.png",
+      "48": "icons/ms-32.png",
+      "128": "icons/ms-180.png"
+    }
+  },
+  "icons": {
+    "16": "icons/ms-16.png",
+    "48": "icons/ms-32.png",
+    "128": "icons/ms-180.png"
+  }
+}

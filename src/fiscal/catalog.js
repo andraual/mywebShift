@@ -10,7 +10,7 @@
 
     const SERVICO_PADRAO = Object.freeze({
         cTribNac: '040101',
-        cTribMun: '097',
+        cTribMun: '001',
         cNBS: '123012200',
         descricao: 'Serviços médicos especializados'
     });

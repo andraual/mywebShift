@@ -179,6 +179,18 @@
                     </span>
                     <span>Fiscal</span>
                 </button>
+
+                <button class="main-btn" data-section="nfse" onclick="mostrarSecao('nfse')" title="Conferência e preenchimento assistido de NFS-e">
+                    <span class="main-btn-icon">
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M5 3h10l4 4v14H5z" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" fill="rgba(255,255,255,0.12)"/>
+                            <path d="M8 11h8M8 14h8M8 17h5" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>
+                            <circle cx="17" cy="7" r="2.2" fill="#fff"/>
+                            <path d="m16 7 0.8 0.8 1.5-1.6" stroke="#C2185B" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </span>
+                    <span>NFS-e</span>
+                </button>
             </div>
             <div class="home-actions">
                 <div class="theme-selector">
@@ -563,11 +575,23 @@
                     </div>
                     <div class="form-group">
                         <label for="fiscalCTribMun">Código Municipal (cTribMun):</label>
-                        <input type="text" id="fiscalCTribMun" value="097" maxlength="3" inputmode="numeric">
+                        <input type="text" id="fiscalCTribMun" value="001" maxlength="3" inputmode="numeric">
                     </div>
                     <div class="form-group">
                         <label for="fiscalCNBS">NBS (9 dígitos):</label>
                         <input type="text" id="fiscalCNBS" value="123012200" maxlength="9" inputmode="numeric">
+                    </div>
+                    <div class="form-group">
+                        <label for="fiscalCIndOp">Indicador de operação (cIndOp):</label>
+                        <input type="text" id="fiscalCIndOp" value="100301" maxlength="6" inputmode="numeric">
+                    </div>
+                    <div class="form-group">
+                        <label for="fiscalCClassTrib">Classificação tributária (cClassTrib):</label>
+                        <input type="text" id="fiscalCClassTrib" value="000001" maxlength="6" inputmode="numeric">
+                    </div>
+                    <div class="form-group">
+                        <label for="fiscalPTotTribSN">% aprox. tributos Simples (pTotTribSN):</label>
+                        <input type="text" id="fiscalPTotTribSN" placeholder="obrigatório p/ optante SN" inputmode="decimal">
                     </div>
                     <div class="form-group">
                         <label for="fiscalAliquota">Alíquota ISSQN (%):</label>
@@ -594,8 +618,8 @@
                 <h3>Prévia da DPS</h3>
                 <p style="font-size:13px; color:#666; margin-top:-6px;">
                     A prévia abaixo serve apenas para conferência dos dados. Ela não é assinada e não tem validade fiscal.
-                    O grupo IBS/CBS ainda não foi implementado; para prestadores não optantes do Simples ele pode ser
-                    exigido a partir de 2026.
+                    O grupo IBS/CBS (leiaute NT 009) é gerado quando cIndOp e cClassTrib estão preenchidos. Confirme os
+                    códigos com o contador antes da primeira emissão real.
                 </p>
                 <div class="fiscal-grid">
                     <div class="form-group">
@@ -633,6 +657,104 @@
             <pre id="fiscalPreview" class="fiscal-preview">Nenhuma prévia gerada.</pre>
         </div>
 
+        <!-- Seção NFS-e: conferência de PDF e preenchimento assistido -->
+        <div id="nfse" style="display:none;">
+            <button onclick="mostrarSecao('inicio')" style="margin-bottom:20px;">&larr; Voltar</button>
+            <h2>NFS-e — Conferência e Preenchimento Assistido</h2>
+
+            <div class="fiscal-banner">
+                <strong>Emissão real bloqueada.</strong> O MyShift confere o PDF e preenche a DPS no Emissor Nacional
+                por automação local, mas <strong>não assina, não transmite e não clica em Emitir</strong>.
+                A conclusão é sempre manual, após sua revisão. O PDF é apenas conferência; a fonte oficial continua
+                sendo o MyShift.
+            </div>
+
+            <div class="nfse-card">
+                <div class="nfse-inline">
+                    <div class="form-group" style="flex: 1; min-width: 240px; margin-bottom: 0;">
+                        <label for="nfseAgentUrl">Agente local:</label>
+                        <div class="nfse-inline">
+                            <input type="text" id="nfseAgentUrl" value="http://127.0.0.1:8765" style="flex: 1; min-width: 190px;">
+                            <button type="button" id="nfseAgentUrlSalvar">Salvar endereço</button>
+                            <button type="button" id="nfseAtualizar" class="fiscal-btn-secundario">Atualizar dados</button>
+                        </div>
+                    </div>
+                </div>
+                <p id="nfseStatusAgente" class="nfse-status nfse-status-offline">Verificando agente local...</p>
+            </div>
+
+            <div class="nfse-card">
+                <h3>1. Faturamento</h3>
+                <p class="nfse-dica">
+                    O faturamento é calculado diretamente dos plantões. Cadastre o tomador na unidade antes de preencher.
+                    <button type="button" class="nfse-link-btn" onclick="mostrarSecao('fiscal')">Abrir configuração fiscal</button>
+                </p>
+                <div class="fiscal-grid">
+                    <div class="form-group">
+                        <label for="nfseCompetencia">Competência:</label>
+                        <select id="nfseCompetencia"></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="nfseUnidade">Unidade:</label>
+                        <select id="nfseUnidade"></select>
+                    </div>
+                </div>
+                <div id="nfseResumo" class="nfse-resumo"></div>
+            </div>
+
+            <div class="nfse-card">
+                <h3>2. Conferência do PDF</h3>
+                <div class="form-group">
+                    <label for="nfsePdf">PDF da nota/fatura:</label>
+                    <input type="file" id="nfsePdf" accept="application/pdf,.pdf">
+                </div>
+                <div class="nfse-acoes">
+                    <button type="button" id="nfseAnalisarPdf">Analisar PDF</button>
+                </div>
+                <div id="nfsePdfResultado" class="nfse-resultado" aria-live="polite"></div>
+            </div>
+
+            <div class="nfse-card">
+                <h3>3. Prévia local da DPS</h3>
+                <p class="nfse-dica">
+                    A prévia reutiliza o mesmo motor fiscal da aba Fiscal. Ela não é assinada e não tem validade fiscal.
+                </p>
+                <div class="nfse-acoes">
+                    <button type="button" id="nfseGerarPrevia">Gerar prévia</button>
+                </div>
+                <pre id="nfsePreview" class="fiscal-preview">Nenhuma prévia gerada.</pre>
+            </div>
+
+            <div class="nfse-card">
+                <h3>4. Preenchimento assistido no Emissor Nacional</h3>
+                <p class="nfse-dica">
+                    O agente abre um Chromium visível. Faça login no GOV.BR manualmente. Senha, CAPTCHA e 2FA nunca
+                    são solicitados nem armazenados. Revise todos os campos no portal e conclua a emissão manualmente.
+                </p>
+                <div class="nfse-acoes">
+                    <button type="button" id="nfseAbrirNavegador">Abrir Emissor Nacional</button>
+                    <button type="button" id="nfsePreencher">Preencher DPS</button>
+                    <button type="button" id="nfseVerificar">Verificar preenchimento</button>
+                    <button type="button" id="nfseCapturar">Capturar tela</button>
+                </div>
+                <div id="nfseMensagens" class="nfse-resultado" aria-live="polite"></div>
+                <div id="nfseCapturaWrap" class="nfse-captura" style="display:none;">
+                    <img id="nfseCaptura" alt="Captura de tela do Emissor Nacional">
+                </div>
+            </div>
+
+            <div class="nfse-card">
+                <h3>5. Histórico individual</h3>
+                <p class="nfse-dica">
+                    O histórico fica em <code>users/{uid}/nfse_emissoes</code> e é imutável depois de emitida ou indeterminada.
+                </p>
+                <div class="nfse-acoes">
+                    <button type="button" id="nfseSalvarHistorico">Salvar conferência</button>
+                </div>
+                <div id="nfseHistorico" class="nfse-historico"></div>
+            </div>
+        </div>
+
         <!-- Modal de Cadastro/Edição de Unidade -->
         <div id="modalUnidade" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center;">
             <div style="background: white; padding: 30px; border-radius: 16px; max-width: 500px; width: 90%; box-shadow: 0 8px 30px rgba(0,0,0,0.2);">
@@ -654,6 +776,18 @@
                     <div class="form-group" id="unidadeValorFimSemanaGroup" style="display: none;">
                         <label for="unidadeValorHoraFimSemana">Valor por Hora - Final de Semana (R$):</label>
                         <input type="number" id="unidadeValorHoraFimSemana" step="0.01" placeholder="0.00">
+                    </div>
+                    <div class="form-group" style="border-top:1px solid #eee; padding-top:14px; margin-top:4px;">
+                        <label for="unidadeTomadorDocumento">Tomador — CPF/CNPJ (opcional):</label>
+                        <input type="text" id="unidadeTomadorDocumento" inputmode="numeric" placeholder="00.000.000/0000-00">
+                    </div>
+                    <div class="form-group">
+                        <label for="unidadeTomadorNome">Tomador — Nome/Razão Social:</label>
+                        <input type="text" id="unidadeTomadorNome" maxlength="150">
+                    </div>
+                    <div class="form-group">
+                        <label for="unidadeTomadorEmail">Tomador — E-mail:</label>
+                        <input type="email" id="unidadeTomadorEmail" maxlength="80">
                     </div>
                     <div style="display: flex; gap: 10px; margin-top: 20px;">
                         <button type="submit" style="flex: 1;">Salvar</button>
@@ -682,6 +816,12 @@
     <script src="src/fiscal/validators.js"></script>
     <script src="src/fiscal/dps.js"></script>
     <script src="src/fiscal/ui.js"></script>
+    <script src="src/nfse/money.js"></script>
+    <script src="src/nfse/billing.js"></script>
+    <script src="src/nfse/dps-payload.js"></script>
+    <script src="src/nfse/emission-store.js"></script>
+    <script src="src/nfse/agent-client.js"></script>
+    <script src="src/nfse/ui.js"></script>
     <script src="firebase-config.js"></script>
     <script src="app.js"></script>
     <script src="unidades.js"></script>

@@ -9,10 +9,12 @@
     "test:recurrence:emulator": "firebase emulators:exec --only firestore --project demo-mywebshift \"node --test functions/test/recurrence-service.emulator.test.js\"",
     "test:rules": "firebase emulators:exec --only firestore --project demo-mywebshift \"node --test functions/test/rules.emulator.js\"",
     "test:integration": "NFS_E_REGIAO=us-central1 firebase emulators:exec --only auth,firestore,functions --project demo-mywebshift \"node --test functions/test/integration.emulator.js\"",
-    "test:emulators": "npm run test:rules && npm run test:recurrence:emulator && npm run test:integration"
+    "test:emulators": "npm run test:rules && npm run test:recurrence:emulator && npm run test:integration",
+    "build:extension": "node esbuild.config.js"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",
+    "esbuild": "^0.28.2",
     "firebase": "^12.19.0",
     "firebase-tools": "^15.34.1"
   }

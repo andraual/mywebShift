@@ -39,8 +39,12 @@
             },
             servico: {
                 cTribNac: '040101',
-                cTribMun: '097',
+                cTribMun: '001',
                 cNBS: '123012200',
+                cIndOp: '100301',
+                cClassTrib: '000001',
+                pTotTribSN: '',
+                tribFedPisCofins: '',
                 descricao: 'Serviços médicos especializados',
                 aliquota: '',
                 tribISSQN: '1',

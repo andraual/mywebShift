@@ -6,7 +6,6 @@
     'use strict';
 
     const Catalog = global.FiscalCatalog || {};
-    const Validators = global.FiscalValidators || {};
 
     function somenteDigitos(valor) {
         return String(valor == null ? '' : valor).replace(/\D/g, '');
@@ -73,7 +72,7 @@
     function montarEndereco(endereco) {
         const e = endereco || {};
         let xml = '<end>';
-        xml += '<endNac>' + tag('cMun', e.codigoMunicipio) + tag('CEP', somenteDigitos(e.cep)) + '</endNac>';
+        xml += '<endNac>' + tag('cMun', somenteDigitos(e.codigoMunicipio)) + tag('CEP', somenteDigitos(e.cep)) + '</endNac>';
         xml += tag('xLgr', e.logradouro);
         xml += tag('nro', e.numero);
         xml += tagOpcional('xCpl', e.complemento);
@@ -82,19 +81,24 @@
         return xml;
     }
 
-    function montarPrestador(prestador) {
+    function montarPrestador(prestador, tpEmit) {
         const p = prestador || {};
         const documento = somenteDigitos(p.cnpj);
         const tagDocumento = documento.length === 11 ? 'CPF' : 'CNPJ';
         const regTrib = p.regTrib || {};
+        // Emitente = próprio prestador (tpEmit=1): xNome/end/fone/email são
+        // dispensados pelo leiaute (evita E0121/E0128). Não se aplica ao tomador.
+        const emitenteProprio = String(tpEmit == null ? '1' : tpEmit) === '1';
 
         let xml = '<prest>';
         xml += tag(tagDocumento, documento);
         xml += tagOpcional('IM', p.im);
-        xml += tagOpcional('xNome', p.razaoSocial);
-        xml += montarEndereco(p.endereco);
-        xml += tagOpcional('fone', somenteDigitos(p.telefone));
-        xml += tagOpcional('email', p.email);
+        if (!emitenteProprio) {
+            xml += tagOpcional('xNome', p.razaoSocial);
+            xml += montarEndereco(p.endereco);
+            xml += tagOpcional('fone', somenteDigitos(p.telefone));
+            xml += tagOpcional('email', p.email);
+        }
         xml += '<regTrib>';
         xml += tag('opSimpNac', regTrib.opSimpNac || '1');
         if (String(regTrib.opSimpNac) === '3') {
@@ -127,15 +131,31 @@
         const descricao = dados.descricaoServico || servico.descricao;
 
         let xml = '<serv>';
-        xml += '<locPrest>' + tag('cLocPrestacao', local) + '</locPrest>';
+        xml += '<locPrest>' + tag('cLocPrestacao', somenteDigitos(local)) + '</locPrest>';
         xml += '<cServ>';
-        xml += tag('cTribNac', servico.cTribNac);
-        xml += tagOpcional('cTribMun', servico.cTribMun);
+        xml += tag('cTribNac', somenteDigitos(servico.cTribNac));
+        xml += tagOpcional('cTribMun', somenteDigitos(servico.cTribMun));
         xml += tag('xDescServ', descricao);
-        xml += tagOpcional('cNBS', servico.cNBS);
+        xml += tagOpcional('cNBS', somenteDigitos(servico.cNBS));
         xml += '</cServ>';
         xml += '</serv>';
         return xml;
+    }
+
+    function montarTotTrib(config) {
+        const servico = (config && config.servico) || {};
+        if (servico.pTotTribSN !== undefined && servico.pTotTribSN !== null && String(servico.pTotTribSN).trim() !== '') {
+            return '<totTrib>' + tag('pTotTribSN', formatarValor(servico.pTotTribSN)) + '</totTrib>';
+        }
+        return '<totTrib><indTotTrib>0</indTotTrib></totTrib>';
+    }
+
+    // Opt-in: PIS/COFINS (tribFed) é opcional no XSD e depende de regra de
+    // negócio da SEFIN; só é emitido quando `servico.tribFedPisCofins` é informado.
+    function montarTribFed(servico) {
+        const cst = servico.tribFedPisCofins;
+        if (cst === undefined || cst === null || String(cst).trim() === '') return '';
+        return '<tribFed><piscofins>' + tag('CST', somenteDigitos(cst)) + '</piscofins></tribFed>';
     }
 
     function montarValores(config, dados) {
@@ -155,9 +175,38 @@
             xml += tag('pAliq', formatarValor(servico.aliquota));
         }
         xml += '</tribMun>';
-        xml += '<totTrib><indTotTrib>0</indTotTrib></totTrib>';
+        xml += montarTribFed(servico);
+        xml += montarTotTrib(config);
         xml += '</trib>';
         xml += '</valores>';
+        return xml;
+    }
+
+    function montarIbscbs(config) {
+        const servico = (config && config.servico) || {};
+        const cIndOp = somenteDigitos(servico.cIndOp);
+        const cClassTrib = somenteDigitos(servico.cClassTrib);
+        if (!cIndOp || !cClassTrib) return '';
+        const indDest = (servico.indDest === undefined || servico.indDest === null || String(servico.indDest).trim() === '')
+            ? '0'
+            : String(servico.indDest);
+
+        const cst = cClassTrib.slice(0, 3);
+        // Estrutura oficial (DPS_v1.01.xsd): IBSCBS = finNFSe, cIndOp, indDest,
+        // valores/trib/gIBSCBS(CST, cClassTrib). gIBSCBS é obrigatório.
+        let xml = '<IBSCBS>';
+        xml += tag('finNFSe', '0');
+        xml += tag('cIndOp', cIndOp);
+        xml += tag('indDest', indDest);
+        xml += '<valores>';
+        xml += '<trib>';
+        xml += '<gIBSCBS>';
+        xml += tag('CST', cst);
+        xml += tag('cClassTrib', cClassTrib);
+        xml += '</gIBSCBS>';
+        xml += '</trib>';
+        xml += '</valores>';
+        xml += '</IBSCBS>';
         return xml;
     }
 
@@ -187,13 +236,16 @@
         xml += '    ' + tag('serie', serie) + '\n';
         xml += '    ' + tag('nDPS', numero) + '\n';
         xml += '    ' + tag('dCompet', o.dataCompetencia) + '\n';
-        xml += '    ' + tag('tpEmit', '1') + '\n';
-        xml += '    ' + tag('cLocEmi', endereco.codigoMunicipio) + '\n';
-        xml += '    ' + montarPrestador(prestador) + '\n';
+        const tpEmit = String(o.tpEmit == null || String(o.tpEmit).trim() === '' ? '1' : o.tpEmit);
+        xml += '    ' + tag('tpEmit', tpEmit) + '\n';
+        xml += '    ' + tag('cLocEmi', somenteDigitos(endereco.codigoMunicipio)) + '\n';
+        xml += '    ' + montarPrestador(prestador, tpEmit) + '\n';
         const tomador = montarTomador(o.tomador);
         if (tomador) xml += '    ' + tomador + '\n';
         xml += '    ' + montarServico(config, o) + '\n';
         xml += '    ' + montarValores(config, o) + '\n';
+        const ibscbs = montarIbscbs(config);
+        if (ibscbs) xml += '    ' + ibscbs + '\n';
         xml += '  </infDPS>\n';
         xml += '</DPS>\n';
         return xml;

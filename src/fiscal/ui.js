@@ -12,6 +12,7 @@
     let uidAtual = 'local';
     let inicializado = false;
     let ultimoXml = '';
+    let authListenerRegistrado = false;
 
     function porId(id) {
         return document.getElementById(id);
@@ -102,6 +103,9 @@
         definirValor('fiscalCTribNac', s.cTribNac || '040101');
         definirValor('fiscalCTribMun', s.cTribMun || '');
         definirValor('fiscalCNBS', s.cNBS || '');
+        definirValor('fiscalCIndOp', s.cIndOp || '100301');
+        definirValor('fiscalCClassTrib', s.cClassTrib || '000001');
+        definirValor('fiscalPTotTribSN', s.pTotTribSN || '');
         definirValor('fiscalDescricaoServico', s.descricao || '');
         definirValor('fiscalAliquota', s.aliquota);
         definirValor('fiscalTribISSQN', s.tribISSQN || '1');
@@ -148,6 +152,9 @@
                 cTribNac: valor('fiscalCTribNac'),
                 cTribMun: valor('fiscalCTribMun'),
                 cNBS: valor('fiscalCNBS'),
+                cIndOp: valor('fiscalCIndOp'),
+                cClassTrib: valor('fiscalCClassTrib'),
+                pTotTribSN: valor('fiscalPTotTribSN'),
                 descricao: valor('fiscalDescricaoServico'),
                 aliquota: valor('fiscalAliquota'),
                 tribISSQN: valor('fiscalTribISSQN') || '1',
@@ -225,11 +232,19 @@
     function atualizarRegimeSimples() {
         const select = porId('fiscalOpSimpNac');
         const regime = porId('fiscalRegApTribSN');
-        if (!select || !regime) return;
-        const aplicar = String(select.value) === '3';
-        regime.disabled = !aplicar;
-        regime.required = aplicar;
-        if (!aplicar) regime.value = '';
+        if (select && regime) {
+            const aplicar = String(select.value) === '3';
+            regime.disabled = !aplicar;
+            regime.required = aplicar;
+            if (!aplicar) regime.value = '';
+        }
+        const pTotTribSN = porId('fiscalPTotTribSN');
+        if (select && pTotTribSN) {
+            const optante = ['2', '3'].includes(String(select.value));
+            pTotTribSN.disabled = !optante;
+            pTotTribSN.required = optante;
+            if (!optante) pTotTribSN.value = '';
+        }
     }
 
     function atualizarAmbiente() {
@@ -315,6 +330,87 @@
         atualizarPreview('');
     }
 
+    function obterUidAutenticado() {
+        try {
+            if (global.firebase && global.firebase.apps && global.firebase.apps.length > 0 && global.firebase.auth) {
+                const user = global.firebase.auth().currentUser;
+                if (user && user.uid) return user.uid;
+            }
+        } catch (e) {
+            console.warn('FiscalUI: não foi possível identificar usuário autenticado.', e);
+        }
+        return 'local';
+    }
+
+    function sincronizarAutenticacao() {
+        if (authListenerRegistrado) return;
+        if (!(global.firebase && global.firebase.apps && global.firebase.apps.length > 0 && global.firebase.auth)) {
+            // Firebase ainda não inicializado; mantém configuração local sem registrar listener prematuro.
+            uidAtual = 'local';
+            return;
+        }
+        authListenerRegistrado = true;
+        global.firebase.auth().onAuthStateChanged(function (user) {
+            const novoUid = (user && user.uid) ? user.uid : 'local';
+            const mudou = novoUid !== uidAtual;
+            uidAtual = novoUid;
+            // Recarrega configuração do usuário autenticado (ou local quando deslogado).
+            // Evita vazar config entre contas ao trocar usuário.
+            if (mudou || porId('fiscal')) {
+                carregarFormulario();
+            }
+        });
+        // Sincroniza imediatamente caso já exista usuário autenticado.
+        const uidImediato = obterUidAutenticado();
+        if (uidImediato !== uidAtual) {
+            uidAtual = uidImediato;
+            carregarFormulario();
+        }
+    }
+
+    function responderSolicitacaoConfigFiscal(event) {
+        const data = event && event.data;
+        if (!data || data.type !== 'MWS_FISCAL_CONFIG_REQUEST') return;
+        // Aceita apenas mensagens da própria janela/origem (ponte content script -> página).
+        if (event.source !== global) return;
+        const origemEsperada = global.location ? global.location.origin : '';
+        if (!origemEsperada || origemEsperada === 'null') return;
+        if (event.origin !== origemEsperada) return;
+        const requestId = typeof data.requestId === 'string' ? data.requestId : '';
+        if (!requestId) return;
+
+        const uid = obterUidAutenticado();
+        // Se auth já foi sincronizada, prefere uidAtual; senão usa uid detectado.
+        const uidEfetivo = authListenerRegistrado ? uidAtual : uid;
+        let configuracao = null;
+        let configSalva = false;
+        try {
+            const chave = 'mywebshift:fiscal:config:' + uidEfetivo;
+            configSalva = !!global.localStorage.getItem(chave);
+            configuracao = configSalva ? Config.carregar(uidEfetivo) : null;
+        } catch (e) {
+            configuracao = null;
+            configSalva = false;
+        }
+
+        const resposta = {
+            type: 'MWS_FISCAL_CONFIG_RESPONSE',
+            requestId: requestId,
+            ok: !!(configSalva && configuracao),
+            uid: uidEfetivo,
+            configuracao: (configSalva && configuracao) ? configuracao : null,
+            origem: origemEsperada,
+            erro: (configSalva && configuracao) ? null : 'Configuração fiscal não encontrada no MyShift. Salve a configuração fiscal no MyShift antes de preencher a DPS.'
+        };
+
+        try {
+            global.postMessage(resposta, origemEsperada);
+        } catch (e) {
+            // fallback sem quebrar a página
+            console.warn('FiscalUI: falha ao responder solicitação de configuração fiscal.', e);
+        }
+    }
+
     function inicializar() {
         if (inicializado) return;
         const secao = porId('fiscal');
@@ -343,17 +439,11 @@
         const btnLimpar = porId('fiscalLimpar');
         if (btnLimpar) btnLimpar.addEventListener('click', limparConfiguracao);
 
-        preencherFormulario(Config.carregar(uidAtual));
+        global.addEventListener('message', responderSolicitacaoConfigFiscal);
 
-        if (global.firebase && global.firebase.auth) {
-            global.firebase.auth().onAuthStateChanged(function (user) {
-                const novoUid = user ? user.uid : 'local';
-                if (novoUid !== uidAtual) {
-                    uidAtual = novoUid;
-                    if (porId('fiscal').style.display !== 'none') preencherFormulario(Config.carregar(uidAtual));
-                }
-            });
-        }
+        preencherFormulario(Config.carregar(uidAtual));
+        // Só registra listener quando Firebase já estiver inicializado.
+        sincronizarAutenticacao();
     }
 
     if (document.readyState === 'loading') {
@@ -366,6 +456,8 @@
         carregar: carregarFormulario,
         salvar: salvarConfiguracao,
         gerarPrevia: gerarPrevia,
-        limpar: limparConfiguracao
+        limpar: limparConfiguracao,
+        sincronizarAutenticacao: sincronizarAutenticacao,
+        obterUidAutenticado: obterUidAutenticado
     };
 })(typeof window !== 'undefined' ? window : globalThis);

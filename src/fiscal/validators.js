@@ -6,8 +6,19 @@
 
     const Catalog = global.FiscalCatalog || {};
 
+    // Fonte: NT 009 E0960/E0961 e tabela SVRS; apenas CST 000 está confirmado.
+    // Revisão NT 009 (XSD oficial 1.01): o grupo gIBSCBS é estruturalmente
+    // obrigatório para qualquer CST; esta lista deixou de controlar a emissão do
+    // grupo (que agora é sempre emitido) e permanece apenas como trava fiscal
+    // conservadora que exige a confirmação do CST antes de emitir.
+    const CSTS_QUE_EXIGEM_GIBSCBS = ['000'];
+
     function somenteDigitos(valor) {
         return String(valor == null ? '' : valor).replace(/\D/g, '');
+    }
+
+    function cstExigeGibscbs(cst) {
+        return CSTS_QUE_EXIGEM_GIBSCBS.includes(String(cst == null ? '' : cst));
     }
 
     function validarCpf(valor) {
@@ -176,6 +187,34 @@
         if (servico.cNBS && !/^\d{9}$/.test(String(servico.cNBS))) {
             erros.push('Código NBS deve ter 9 dígitos.');
         }
+        if (!/^\d{6}$/.test(String(servico.cIndOp || ''))) {
+            erros.push('Indicador de operação (cIndOp) deve ter 6 dígitos.');
+        }
+        if (!/^\d{6}$/.test(String(servico.cClassTrib || ''))) {
+            erros.push('Classificação tributária (cClassTrib) deve ter 6 dígitos.');
+        }
+        const emiteIbscbs = Boolean(
+            /^\d{6}$/.test(String(servico.cIndOp || '')) &&
+            /^\d{6}$/.test(String(servico.cClassTrib || ''))
+        );
+        if (emiteIbscbs && !/^\d{9}$/.test(String(servico.cNBS || ''))) {
+            erros.push('NBS (cNBS) é obrigatório quando o grupo IBS/CBS é emitido (E0322).');
+        }
+        if (/^\d{6}$/.test(String(servico.cClassTrib || ''))) {
+            const cst = String(servico.cClassTrib).slice(0, 3);
+            if (!cstExigeGibscbs(cst)) {
+                erros.push('CST ' + cst + ' do cClassTrib ' + servico.cClassTrib + ' sem indicador gIBSCBS confirmado; confirme na tabela SVRS antes de emitir (E0960/E0961).');
+            }
+        }
+        if (servico.tribFedPisCofins && !/^\d{2}$/.test(String(servico.tribFedPisCofins))) {
+            erros.push('CST de PIS/COFINS (tribFed) deve ter 2 dígitos.');
+        }
+        if (String(regTrib.opSimpNac) === '2' || String(regTrib.opSimpNac) === '3') {
+            const pTotTribSN = Number(String(servico.pTotTribSN == null ? '' : servico.pTotTribSN).replace(',', '.'));
+            if (!(pTotTribSN >= 0 && pTotTribSN <= 100)) {
+                erros.push('Percentual aproximado de tributos do Simples (pTotTribSN) é obrigatório para optantes.');
+            }
+        }
         if (!String(servico.descricao || '').trim()) {
             erros.push('Descrição do serviço é obrigatória.');
         } else if (String(servico.descricao).trim().length > 1000) {
@@ -249,6 +288,7 @@
 
     global.FiscalValidators = {
         somenteDigitos,
+        cstExigeGibscbs,
         validarCpf,
         validarCnpj,
         validarCep,

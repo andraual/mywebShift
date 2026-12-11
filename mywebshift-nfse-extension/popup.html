@@ -1,0 +1,114 @@
+<!-- MyShift NFS-e - Popup -->
+<!-- Interface do ícone da extensão no navegador -->
+<!-- A popup exibe informações rápidas e permite acesso às funcionalidades de NFS-e -->
+
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MyShift NFS-e</title>
+  <style>
+    /* Reset e estilos base */
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 0;
+      min-width: 200px;
+      max-width: 300px;
+      background: #f8f9fa;
+    }
+
+    .popup-container {
+      padding: 15px 20px;
+    }
+
+    .title-bar {
+      font-size: 14px;
+      font-weight: 600;
+      color: #2d3748;
+      margin-bottom: 15px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .status-item {
+      font-size: 12px;
+      color: #4a5568;
+      margin-bottom: 8px;
+    }
+
+    .status-item strong {
+      color: #1a202c;
+    }
+
+    .divider {
+      height: 1px;
+      background: #cbd3e0;
+      margin: 10px 0;
+    }
+
+    .button {
+      display: block;
+      width: 100%;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 500;
+      color: #ffffff;
+      background-color: #42b983;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      margin-top: 10px;
+      text-align: center;
+      transition: background-color 0.2s;
+    }
+
+    .button:hover {
+      background-color: #38a16f;
+    }
+
+    .button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .info-text {
+      font-size: 11px;
+      color: #718096;
+      margin-top: 10px;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <div class="popup-container">
+    <div class="title-bar">MyShift NFS-e</div>
+
+    <div class="status-item">
+      <strong>Versão:</strong> 1.0.0
+    </div>
+
+    <div class="status-item">
+      <strong>Status:</strong> Extensão instalada
+    </div>
+
+    <hr class="divider">
+
+    <button class="button" id="btn-preencher-dps">
+      Preencher DPS
+    </button>
+
+    <div class="info-text">
+      Extensão para preenchimento assistido de DPS/NFS-e no Emissor Nacional.<br>
+      Dados fiscais vêm do MyShift. Conferência humana obrigatória.
+    </div>
+  </div>
+
+  <script src="popup.js" type="module"></script>
+</body>
+</html>

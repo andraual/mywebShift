@@ -14,6 +14,22 @@ service cloud.firestore {
       return autenticado() && request.auth.uid == uid;
     }
 
+    function statusNfseValido(status) {
+      return status in [
+        'rascunho',
+        'pdf_analisado',
+        'conferido',
+        'divergencia',
+        'aguardando_login',
+        'preenchendo',
+        'preenchido_aguardando_autorizacao',
+        'falha_automacao',
+        'necessita_intervencao',
+        'emitida',
+        'indeterminado'
+      ];
+    }
+
     match /plantoes/{plantaoId} {
       allow get, list, delete: if ehDono('userId');
       allow create: if autenticado()
@@ -36,6 +52,22 @@ service cloud.firestore {
 
     match /users/{uid}/unidades/{unidadeId} {
       allow read, create, update, delete: if ehProprioUid(uid);
+    }
+
+    match /users/{uid}/nfse_emissoes/{emissaoId} {
+      allow read: if ehProprioUid(uid);
+      allow create: if ehProprioUid(uid)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.emissaoId == emissaoId
+        && statusNfseValido(request.resource.data.status);
+      allow update: if ehProprioUid(uid)
+        && resource.data.uid == request.auth.uid
+        && resource.data.status != 'emitida'
+        && resource.data.status != 'indeterminado'
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.emissaoId == emissaoId
+        && statusNfseValido(request.resource.data.status);
+      allow delete: if false;
     }
 
     match /fiscal_emissoes/{documento} {

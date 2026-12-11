@@ -16,6 +16,7 @@
             document.getElementById('resumo').style.display = (secao === 'resumo') ? 'block' : 'none';
             document.getElementById('consolidado').style.display = (secao === 'consolidado') ? 'block' : 'none';
             document.getElementById('fiscal').style.display = (secao === 'fiscal') ? 'block' : 'none';
+            document.getElementById('nfse').style.display = (secao === 'nfse') ? 'block' : 'none';
             // Atualiza o calendário ao entrar na tela
             if (secao === 'calendario' && window.atualizarCalendario) {
                 window.atualizarCalendario();
@@ -33,6 +34,9 @@
             }
             if (secao === 'fiscal' && window.FiscalUI) {
                 window.FiscalUI.carregar();
+            }
+            if (secao === 'nfse' && window.NfseUI) {
+                window.NfseUI.carregar();
             }
             if (secao === 'inicio') {
                 plantaoEditandoId = null;
@@ -79,6 +83,11 @@
         firebase.analytics();
         const db = firebase.firestore();
         const auth = firebase.auth();
+
+        // Sincroniza configuração fiscal com o usuário autenticado (ui.js pode ter carregado antes do Firebase).
+        if (window.FiscalUI && typeof window.FiscalUI.sincronizarAutenticacao === 'function') {
+            window.FiscalUI.sincronizarAutenticacao();
+        }
         
         console.log('Firebase inicializado:', {
             projectId: firebaseConfig.projectId,
