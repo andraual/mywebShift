@@ -21,6 +21,7 @@ const MODULO = "content-script";
 // Estado interno da injeção
 const estado = {
   configuracaoFiscal: null,
+  dadosEmissao: null,
   camposPreenchidos: new Map(),
   camposNaoEncontrados: new Map(),
   iniecaoAtiva: false,
@@ -68,6 +69,39 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       // IMPORTANTE: retornar true para indicar que we'll send a response async
       // NUNCA chame sendResponse duas vezes na mesma mensagem
+      return true;
+    }
+
+    if (message.action === "myshift:preencher-emissao") {
+      // O service worker encaminha o envelope preparado pelo MyShift. O content
+      // script apenas preenche campos; nunca clica em transmitir nem confirma.
+      processarPreenchimentoNFS(message.dados).then(resultado => {
+        try {
+          sendResponse({
+            ok: Boolean(resultado.sucesso),
+            status: resultado.sucesso ? "concluido" : "interrompido",
+            mensagem: resultado.mensagem || "Preenchimento concluído",
+            preenchidos: resultado.preenchidos || [],
+            naoEncontrados: resultado.naoEncontrados || [],
+            falhas: resultado.falhas || []
+          });
+        } catch (e) {
+          // Ignorar erro se a janela já tiver sido fechada.
+        }
+      }).catch(erro => {
+        try {
+          sendResponse({
+            ok: false,
+            status: "erro",
+            mensagem: erro?.message || "Erro desconhecido durante o preenchimento",
+            preenchidos: [],
+            naoEncontrados: [],
+            falhas: [erro?.message || "Erro desconhecido"]
+          });
+        } catch (e) {
+          // Ignorar erro se a janela já tiver sido fechada.
+        }
+      });
       return true;
     }
 
@@ -168,25 +202,124 @@ function obterConfiguracaoFiscal() {
   });
 }
 
+function obterEmissaoPendente() {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ action: "myshift:obter-emissao-pendente" }, (resposta) => {
+        if (chrome.runtime.lastError) {
+          resolve(null);
+          return;
+        }
+        if (resposta && resposta.ok && resposta.pendente && resposta.pendente.dados) {
+          resolve(resposta.pendente.dados);
+          return;
+        }
+        resolve(null);
+      });
+    } catch (erro) {
+      resolve(null);
+    }
+  });
+}
+
+function extrairEnvelopeEmissao(dados) {
+  const candidatos = [dados, dados && dados.dados, dados && dados.payload];
+  for (const candidato of candidatos) {
+    if (!candidato || typeof candidato !== "object" || Array.isArray(candidato)) continue;
+    if (candidato.bloqueioEmissaoReal !== true) continue;
+    if (!candidato.prestador && !candidato.tomador) continue;
+    return candidato;
+  }
+  return null;
+}
+
+async function resolverDadosEmissao(dados) {
+  const direto = extrairEnvelopeEmissao(dados);
+  if (direto) return direto;
+  return extrairEnvelopeEmissao(await obterEmissaoPendente());
+}
+
+function configuracaoDeEnvelope(envelope) {
+  const prestador = envelope.prestador || {};
+  const endereco = prestador.endereco || {};
+  const regTrib = prestador.regTrib || {};
+  const servico = envelope.servico || {};
+  return {
+    versao: envelope.versao || 1,
+    ambiente: envelope.ambiente || "",
+    serie: envelope.serie || "",
+    proximoNumeroDps: envelope.numeroDps || "",
+    prestador: {
+      tipoInscricao: prestador.tipoInscricao || "",
+      cnpj: prestador.documento || prestador.cnpj || "",
+      im: prestador.inscricaoMunicipal || prestador.im || "",
+      razaoSocial: prestador.nome || prestador.razaoSocial || "",
+      email: prestador.email || "",
+      telefone: prestador.telefone || "",
+      endereco: {
+        logradouro: endereco.logradouro || "",
+        numero: endereco.numero || "",
+        complemento: endereco.complemento || "",
+        bairro: endereco.bairro || "",
+        codigoMunicipio: endereco.codigoMunicipio || "",
+        uf: endereco.uf || "",
+        cep: endereco.cep || ""
+      },
+      regTrib: {
+        opSimpNac: regTrib.opSimpNac || "",
+        regApTribSN: regTrib.regApTribSN || "",
+        regEspTrib: regTrib.regEspTrib || ""
+      }
+    },
+    servico: {
+      cTribNac: servico.cTribNac || "",
+      cTribMun: servico.cTribMun || "",
+      cNBS: servico.cNBS || "",
+      cIndOp: servico.cIndOp || "",
+      cClassTrib: servico.cClassTrib || "",
+      descricao: servico.descricao || "",
+      aliquota: servico.aliquota || "",
+      tribISSQN: servico.tribISSQN || "",
+      tpRetISSQN: servico.tpRetISSQN || "",
+      localPrestacao: servico.localPrestacao || ""
+    },
+    tomador: {
+      documento: envelope.tomador?.documento || "",
+      nome: envelope.tomador?.nome || "",
+      email: envelope.tomador?.email || ""
+    }
+  };
+}
+
 /**
  * Processa o fluxo de preenchimento da DPS no Emissor Nacional.
- * @param {object} dados - Dados da solicitação da popup
+ * @param {object} dados - Envelope preparado pelo MyShift ou solicitação da popup
  * @returns {Promise<object>} Promessa com resultado do preenchimento
  */
 async function processarPreenchimentoNFS(dados) {
   try {
     console.log(`${MODULO}: Iniciando preenchimento da DPS`);
 
-    // 1. Obter configuração fiscal real do MyShift (ponte explícita extension -> background -> aba MyShift -> página)
-    const resultadoConfig = await obterConfiguracaoFiscal();
-    if (!resultadoConfig.ok || !resultadoConfig.configuracao) {
-      throw new Error(
-        resultadoConfig.erro ||
-        "Configuração fiscal não disponível. Abra o MyShift, faça login e salve a configuração fiscal antes de preencher."
-      );
+    // 1. Preferir o envelope calculado pelo MyShift. Se a popup for usada
+    // antes de a página enviar, recuperar os dados pendentes do service worker.
+    const envelope = await resolverDadosEmissao(dados);
+    let configuracao;
+    if (envelope) {
+      configuracao = configuracaoDeEnvelope(envelope);
+      estado.dadosEmissao = envelope;
+    } else {
+      // Compatibilidade com o fluxo antigo: buscar a configuração fiscal.
+      const resultadoConfig = await obterConfiguracaoFiscal();
+      if (!resultadoConfig.ok || !resultadoConfig.configuracao) {
+        throw new Error(
+          resultadoConfig.erro ||
+          "Configuração fiscal não disponível. Abra o MyShift, faça login e use Emitir nota antes de preencher."
+        );
+      }
+      configuracao = resultadoConfig.configuracao;
+      estado.dadosEmissao = null;
     }
 
-    const configuracao = resultadoConfig.configuracao;
     estado.configuracaoFiscal = configuracao;
     estado.iniecaoAtiva = true;
 
@@ -351,7 +484,9 @@ async function preencherCamposAutomaticos(campos) {
 
     switch (nomeCampo) {
       case "cnpj":
-        valor = validators.formatarCNPJParaEmissor(cfg.cnpj || "");
+        valor = validators.formatarCNPJParaEmissor(
+          cfg.prestador?.documento || cfg.prestador?.cnpj || ""
+        );
         break;
       case "razaoSocial":
         valor = cfg.prestador?.razaoSocial || "";
@@ -405,8 +540,13 @@ async function preencherCamposAutomaticos(campos) {
     cTribNac: "cTribNac",
     cTribMun: "cTribMun",
     cNBS: "cNBS",
+    cIndOp: "cIndOp",
+    cClassTrib: "cClassTrib",
     descricao: "descricaoServico",
     aliquota: "aliquota",
+    tribISSQN: "tribISSQN",
+    tpRetISSQN: "tpRetISSQN",
+    localPrestacao: "localPrestacao",
   };
 
   for (const [campoDOM, nomeCampo] of Object.entries(servicoPrefixos)) {
@@ -416,26 +556,44 @@ async function preencherCamposAutomaticos(campos) {
     let valor = "";
 
     switch (nomeCampo) {
-      case "cTribNac":
-        valor = validators.validarCTribNac(cfg.servico?.cTribNac || "040101")
-          ? cfg.servico?.cTribNac || "040101"
-          : "";
+      case "cTribNac": {
+        const codigo = String(cfg.servico?.cTribNac || "").replace(/\D/g, "");
+        valor = validators.validarCTribNac(codigo).valido ? codigo : "";
         break;
+      }
       case "cTribMun":
-        valor = cfg.servico?.cTribMun || "001";
+        valor = String(cfg.servico?.cTribMun || "").replace(/\D/g, "");
         break;
-      case "cNBS":
-        valor = validators.validarCNBS(cfg.servico?.cNBS || "123012200")
-          ? cfg.servico?.cNBS || "123012200"
-          : "";
+      case "cNBS": {
+        const codigo = String(cfg.servico?.cNBS || "").replace(/\D/g, "");
+        valor = validators.validarCNBS(codigo).valido ? codigo : "";
+        break;
+      }
+      case "cIndOp":
+        valor = String(cfg.servico?.cIndOp || "").replace(/\D/g, "");
+        break;
+      case "cClassTrib":
+        valor = String(cfg.servico?.cClassTrib || "").replace(/\D/g, "");
         break;
       case "descricaoServico":
-        valor = validators.formatarDescricaoServico(
-          cfg.servico?.descricao || "Serviços médicos especializados"
-        );
+        valor = validators.formatarDescricaoServico(cfg.servico?.descricao || "");
         break;
-      case "aliquota":
-        valor = validators.validarAliquotaEmissor(cfg.servico?.aliquota) || "";
+      case "aliquota": {
+        const aliquota = String(cfg.servico?.aliquota || "").trim();
+        const validacao = validators.validarAliquotaEmissor(aliquota);
+        valor = aliquota && validacao.valido ? aliquota.replace(",", ".") : "";
+        break;
+      }
+      case "tribISSQN":
+        valor = validators.validarTribISSQNEmissor(cfg.servico?.tribISSQN).valido
+          ? String(cfg.servico?.tribISSQN).trim()
+          : "";
+        break;
+      case "tpRetISSQN":
+        valor = String(cfg.servico?.tpRetISSQN || "").trim();
+        break;
+      case "localPrestacao":
+        valor = String(cfg.servico?.localPrestacao || "").replace(/\D/g, "");
         break;
     }
 
@@ -467,13 +625,13 @@ async function preencherCamposAutomaticos(campos) {
 
     switch (nomeCampo) {
       case "serie":
-        valor = cfg.serie || "1";
+        valor = String(cfg.serie || "").trim();
         break;
       case "numeroDps":
-        valor = String(cfg.proximoNumeroDps || 1);
+        valor = String(cfg.proximoNumeroDps || cfg.numeroDps || "").trim();
         break;
       case "ambiente":
-        valor = cfg.ambiente === "producao" ? "1" : "2";
+        valor = cfg.ambiente === "producao" ? "1" : (cfg.ambiente === "homologacao" ? "2" : "");
         break;
     }
 
@@ -505,9 +663,13 @@ async function preencherCamposAutomaticos(campos) {
       let valor = "";
 
       switch (nomeCampo) {
-        case "documento":
-          valor = validators.formatarCPFParaEmissor(cfg.tomador.documento);
+        case "documento": {
+          const digitos = String(cfg.tomador.documento || "").replace(/\D/g, "");
+          valor = digitos.length === 14
+            ? validators.formatarCNPJParaEmissor(digitos)
+            : validators.formatarCPFParaEmissor(digitos);
           break;
+        }
         case "nome":
           valor = cfg.tomador.nome || "";
           break;

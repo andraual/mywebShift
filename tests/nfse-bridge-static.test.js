@@ -33,6 +33,36 @@ test("ui.js usa uid autenticado e não retorna config sem chave salva", () => {
   assert.match(src, /Configuração fiscal não encontrada no MyShift/);
 });
 
+test("ponte do MyShift encaminha o pedido de emissão para o service worker", () => {
+  const src = fs.readFileSync("mywebshift-nfse-extension/myshift-bridge.js", "utf8");
+  assert.match(src, /MWS_NFSE_EMISSION_REQUEST/);
+  assert.match(src, /MWS_NFSE_EMISSION_RESPONSE/);
+  assert.match(src, /myshift:preparar-emissao/);
+  assert.match(src, /event\.source !== window/);
+});
+
+test("service worker expõe handoff de emissão e valida o bloqueio real", () => {
+  const src = fs.readFileSync("mywebshift-nfse-extension/service-worker.js", "utf8");
+  assert.match(src, /myshift:preparar-emissao/);
+  assert.match(src, /myshift:preencher-emissao/);
+  assert.match(src, /myshift:obter-emissao-pendente/);
+  assert.match(src, /bloqueioEmissaoReal !== true/);
+  assert.match(src, /nfseEmissaoPendente/);
+});
+
+test("content preenche o envelope e não usa defaults de serviço nem clica em emitir", () => {
+  const src = fs.readFileSync("mywebshift-nfse-extension/content.js", "utf8");
+  assert.match(src, /myshift:preencher-emissao/);
+  assert.match(src, /obterEmissaoPendente/);
+  assert.match(src, /configuracaoDeEnvelope/);
+  assert.match(src, /cIndOp/);
+  assert.match(src, /cClassTrib/);
+  assert.equal(src.includes("040101"), false);
+  assert.equal(src.includes("123012200"), false);
+  assert.equal(src.includes("Serviços médicos especializados"), false);
+  assert.equal(src.includes(".click("), false);
+});
+
 test("popup não depende de window.myShiftFiscalConfig", () => {
   const src = fs.readFileSync("mywebshift-nfse-extension/popup.js", "utf8");
   assert.equal(src.includes("myShiftFiscalConfig"), false);

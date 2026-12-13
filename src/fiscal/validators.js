@@ -102,21 +102,12 @@
         return opcoes.some(function (opcao) { return opcao.valor === String(valor); });
     }
 
-    function validarConfig(config) {
+    function validarPrestador(config) {
         const erros = [];
         const avisos = [];
         const c = config || {};
         const prestador = c.prestador || {};
         const endereco = prestador.endereco || {};
-        const regTrib = prestador.regTrib || {};
-        const servico = c.servico || {};
-
-        if (!['homologacao', 'producao'].includes(c.ambiente)) {
-            erros.push('Ambiente deve ser homologação ou produção.');
-        }
-        if (c.ambiente === 'producao' && !c.producaoConfirmada) {
-            erros.push('A emissão em produção exige confirmação explícita.');
-        }
 
         const tipo = String(prestador.tipoInscricao || 'CNPJ').toUpperCase();
         if (tipo !== 'CNPJ' && tipo !== 'CPF') {
@@ -156,6 +147,27 @@
         if (!validarCep(endereco.cep)) {
             erros.push('CEP do prestador deve ter 8 dígitos.');
         }
+
+        return { valido: erros.length === 0, erros, avisos };
+    }
+
+    function validarConfig(config) {
+        const erros = [];
+        const avisos = [];
+        const c = config || {};
+        const prestador = c.prestador || {};
+        const regTrib = prestador.regTrib || {};
+        const servico = c.servico || {};
+        const resultadoPrestador = validarPrestador(c);
+
+        if (!['homologacao', 'producao'].includes(c.ambiente)) {
+            erros.push('Ambiente deve ser homologação ou produção.');
+        }
+        if (c.ambiente === 'producao' && !c.producaoConfirmada) {
+            erros.push('A emissão em produção exige confirmação explícita.');
+        }
+        Array.prototype.push.apply(erros, resultadoPrestador.erros);
+        Array.prototype.push.apply(avisos, resultadoPrestador.avisos);
 
         if (!umaDasOpcoes(regTrib.opSimpNac, Catalog.OP_SIMP_NAC || [])) {
             erros.push('Opção pelo Simples Nacional inválida.');
@@ -298,6 +310,7 @@
         validarDataISO,
         validarValorMonetario,
         validarAliquota,
+        validarPrestador,
         validarConfig,
         validarEmissao
     };

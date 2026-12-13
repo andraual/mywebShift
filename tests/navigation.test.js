@@ -43,7 +43,7 @@ test('menu principal tem exatamente os cinco itens na ordem definida', () => {
     assert.equal(bloco.includes('data-section="fiscal"'), false, 'Botão principal Fiscal não deve existir');
 });
 
-test('menu NFS-e tem quatro abas e quatro painéis correspondentes', () => {
+test('menu NFS-e tem três abas e três painéis visíveis, mantendo a configuração interna oculta', () => {
     const rotulos = Array.from(html.matchAll(
         /class="nfse-tab[^"]*" id="nfseTab[^"]*"[^>]*>([^<]+)<\/button>/g
     )).map(function (achado) {
@@ -52,19 +52,21 @@ test('menu NFS-e tem quatro abas e quatro painéis correspondentes', () => {
     assert.deepEqual(rotulos, [
         'Emitir nota',
         'Dados do prestador',
-        'Configurações fiscais',
         'Histórico de emissões'
     ]);
 
     [
         ['nfseTabEmitir', 'nfseAbaEmitir'],
         ['nfseTabPrestador', 'nfseAbaPrestador'],
-        ['nfseTabConfig', 'nfseAbaConfig'],
         ['nfseTabHistorico', 'nfseAbaHistorico']
     ].forEach(function (par) {
         assert.ok(html.includes('id="' + par[0] + '"'), 'Aba ausente: ' + par[0]);
         assert.ok(html.includes('id="' + par[1] + '"'), 'Painel ausente: ' + par[1]);
     });
+
+    assert.equal(html.includes('id="nfseTabConfig"'), false, 'Aba Configurações fiscais não deve estar visível');
+    assert.ok(html.includes('id="nfseAbaConfig"'), 'Configuração interna deve ser preservada');
+    assert.match(html, /id="nfseAbaConfig"[^>]*style="display:none;"/);
 });
 
 test('seção fiscal foi movida para dentro da seção NFS-e sem duplicar o formulário', () => {
@@ -91,16 +93,20 @@ test('IDs do documento são únicos', () => {
     assert.equal(unicos.size, ids.length, 'Existem IDs duplicados no index.html');
 });
 
-test('Salvar conferência fica em Emitir nota e a lista fica no Histórico', () => {
+test('Emitir nota encaminha para a extensão e a lista fica no Histórico', () => {
     const inicioEmitir = html.indexOf('id="nfseAbaEmitir"');
-    const fimEmitir = html.indexOf('id="nfseAbaPrestador"', inicioEmitir);
+    const fimEmitir = html.indexOf('id="formFiscalConfig"', inicioEmitir);
     const inicioHistorico = html.indexOf('id="nfseAbaHistorico"');
     const fimHistorico = html.indexOf('</div>', html.indexOf('id="nfseHistorico"', inicioHistorico));
 
     assert.ok(inicioEmitir >= 0 && fimEmitir > inicioEmitir, 'Painel Emitir nota não delimitado');
     const emitir = html.slice(inicioEmitir, fimEmitir);
-    assert.ok(emitir.includes('id="nfseSalvarHistorico"'), 'Botão Salvar conferência deve estar em Emitir nota');
+    assert.ok(emitir.includes('id="nfseEmitirNota"'), 'Botão Emitir nota deve estar em Emitir nota');
     assert.equal(emitir.includes('id="nfseHistorico"'), false, 'Lista do histórico não deve ficar em Emitir nota');
+    ['nfsePdf', 'nfseAnalisarPdf', 'nfsePreencher', 'nfseVerificar', 'nfseCapturar', 'nfseSalvarHistorico', 'nfseAgentUrl']
+        .forEach(function (id) {
+            assert.equal(emitir.includes('id="' + id + '"'), false, 'Controle antigo não deve permanecer: ' + id);
+        });
 
     assert.ok(inicioHistorico >= 0 && fimHistorico > inicioHistorico, 'Painel Histórico não delimitado');
     const historico = html.slice(inicioHistorico, fimHistorico);
@@ -131,7 +137,6 @@ test('abas NFS-e têm tabindex inicial e módulo de teclado antes do app', () =>
     assert.deepEqual(abas, [
         { id: 'nfseTabEmitir', tabindex: '0' },
         { id: 'nfseTabPrestador', tabindex: '-1' },
-        { id: 'nfseTabConfig', tabindex: '-1' },
         { id: 'nfseTabHistorico', tabindex: '-1' }
     ]);
 

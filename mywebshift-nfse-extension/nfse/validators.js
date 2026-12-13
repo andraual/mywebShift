@@ -205,7 +205,8 @@ function validarCodigoIbgeEmissor(codigoIbge) {
  * @returns {string} CNPJ com apenas dígitos (14 caracteres) ou string vazia
  */
 function formatarCNPJParaEmissor(cnpj) {
-  return (cnpj || "").replace(/\D/g, "").padStart(14, "0").slice(0, 14);
+  const digitos = (cnpj || "").replace(/\D/g, "");
+  return digitos.length === 14 ? digitos : "";
 }
 
 /**
@@ -214,19 +215,18 @@ function formatarCNPJParaEmissor(cnpj) {
  * @returns {string} CPF com apenas dígitos (11 caracteres) ou string vazia
  */
 function formatarCPFParaEmissor(cpf) {
-  return (cpf || "").replace(/\D/g, "").padStart(11, "0").slice(0, 11);
+  const digitos = (cpf || "").replace(/\D/g, "");
+  return digitos.length === 11 ? digitos : "";
 }
 
 /**
- * Formata um código IBGE para 7 dígitos (com zeros à esquerda se necessário).
+ * Formata um código IBGE para 7 dígitos.
  * @param {string} codigoIbge - Código IBGE
- * @returns {string} Código IBGE formatado com 7 dígitos ou string vazia
+ * @returns {string} Código IBGE com 7 dígitos ou string vazia
  */
 function formatarCodigoIbgeParaEmissor(codigoIbge) {
-  return (codigoIbge || "")
-    .replace(/\D/g, "")
-    .padStart(7, "0")
-    .slice(0, 7);
+  const digitos = (codigoIbge || "").replace(/\D/g, "");
+  return digitos.length === 7 ? digitos : "";
 }
 
 /**

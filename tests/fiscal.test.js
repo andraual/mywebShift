@@ -53,6 +53,25 @@ test('configuração completa é válida em homologação', () => {
     assert.equal(resultado.valido, true);
 });
 
+test('dados do prestador são válidos sem alíquota, códigos ou parâmetros de serviço', () => {
+    const config = configValida();
+    config.servico.aliquota = '';
+    config.servico.cTribNac = '';
+    config.servico.cTribMun = '';
+    config.servico.cNBS = '';
+    config.servico.cIndOp = '';
+    config.servico.cClassTrib = '';
+    config.servico.descricao = '';
+    config.prestador.regTrib = { opSimpNac: '', regApTribSN: '', regEspTrib: '' };
+
+    const prestador = FiscalValidators.validarPrestador(config);
+    assert.equal(prestador.valido, true);
+    assert.deepEqual(prestador.erros, []);
+
+    const completa = FiscalValidators.validarConfig(config);
+    assert.equal(completa.valido, false, 'A validação fiscal completa continua exigindo o serviço');
+});
+
 test('produção exige confirmação explícita', () => {
     const config = configValida();
     config.ambiente = 'producao';

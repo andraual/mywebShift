@@ -187,7 +187,9 @@
         if (!erros.length) {
             const ok = document.createElement('p');
             ok.className = 'fiscal-ok';
-            ok.textContent = 'Dados validados localmente. Nenhuma transmissão foi realizada.';
+            ok.textContent = (resultado && resultado.mensagem)
+                ? resultado.mensagem
+                : 'Dados validados localmente. Nenhuma transmissão foi realizada.';
             box.appendChild(ok);
         }
 
@@ -267,7 +269,21 @@
     function salvarConfiguracao(event) {
         if (event) event.preventDefault();
         const config = lerFormulario();
-        const resultado = Validators.validarConfig(config);
+        // O formulário visível é o cadastro do prestador. Alíquota, códigos de
+        // serviço e parâmetros de emissão continuam armazenados para a extensão,
+        // mas não são exigidos para salvar os dados cadastrais.
+        const validar = typeof Validators.validarPrestador === 'function'
+            ? Validators.validarPrestador
+            : Validators.validarConfig;
+        if (typeof validar !== 'function') {
+            mostrarMensagens({ erros: ['Validador fiscal não carregado.'], avisos: [] });
+            return null;
+        }
+        const resultado = validar(config);
+        if (!resultado.valido) {
+            mostrarMensagens(resultado);
+            return null;
+        }
         try {
             Config.salvar(uidAtual, config);
         } catch (erro) {
@@ -275,8 +291,9 @@
             mostrarMensagens({ erros: ['Não foi possível salvar a configuração neste navegador.'], avisos: [] });
             return null;
         }
+        resultado.mensagem = 'Dados do prestador salvos neste navegador. Nenhuma transmissão foi realizada.';
         mostrarMensagens(resultado);
-        return resultado.valido ? config : null;
+        return config;
     }
 
     function gerarPrevia() {

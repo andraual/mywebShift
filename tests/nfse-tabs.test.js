@@ -18,7 +18,6 @@ function montarAbas() {
     const definicoes = [
         ['nfseTabEmitir', 'nfseAbaEmitir', 'Emitir nota', true],
         ['nfseTabPrestador', 'nfseAbaPrestador', 'Dados do prestador', false],
-        ['nfseTabConfig', 'nfseAbaConfig', 'Configurações fiscais', false],
         ['nfseTabHistorico', 'nfseAbaHistorico', 'Histórico de emissões', false]
     ];
     const botoes = [];
@@ -84,7 +83,7 @@ test('abas NFS-e navegam com setas, Home e End e mantêm Enter/Espaço nativos',
     assert.equal(dom.activeElement, botoes[0]);
     assert.equal(dom.getElementById('fiscal').style.display, 'none');
 
-    botoes[3].focus();
+    botoes[2].focus();
     evento = montado.tablist.dispatch({ key: 'Home' });
     assert.equal(evento.defaultPrevented, true);
     assert.equal(dom.activeElement, botoes[0]);
@@ -92,9 +91,9 @@ test('abas NFS-e navegam com setas, Home e End e mantêm Enter/Espaço nativos',
     botoes[1].focus();
     evento = montado.tablist.dispatch({ key: 'End' });
     assert.equal(evento.defaultPrevented, true);
-    assert.equal(dom.activeElement, botoes[3]);
+    assert.equal(dom.activeElement, botoes[2]);
     assert.equal(dom.getElementById('nfseAbaHistorico').style.display, 'block');
-    assert.equal(botoes[3].getAttribute('aria-selected'), 'true');
+    assert.equal(botoes[2].getAttribute('aria-selected'), 'true');
 
     botoes[0].focus();
     evento = montado.tablist.dispatch({ key: 'Enter' });

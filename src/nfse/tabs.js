@@ -4,9 +4,9 @@
     const ABAS = Object.freeze({
         emitir: { painel: 'nfseAbaEmitir', botao: 'nfseTabEmitir' },
         prestador: { painel: 'nfseAbaPrestador', botao: 'nfseTabPrestador' },
-        config: { painel: 'nfseAbaConfig', botao: 'nfseTabConfig' },
         historico: { painel: 'nfseAbaHistorico', botao: 'nfseTabHistorico' }
     });
+    const ALIASES = Object.freeze({ config: 'prestador' });
     const ORDEM = Object.keys(ABAS);
     let tecladoIniciado = false;
 
@@ -15,7 +15,8 @@
     }
 
     function mostrar(aba) {
-        const alvo = ABAS[aba] ? aba : 'emitir';
+        const solicitada = ALIASES[aba] || aba;
+        const alvo = ABAS[solicitada] ? solicitada : 'emitir';
 
         ORDEM.forEach(function (chave) {
             const definicao = ABAS[chave];
@@ -30,10 +31,15 @@
             }
         });
 
-        // #fiscal continua sendo o wrapper do FiscalUI e só aparece nas abas fiscais.
+        // #fiscal continua sendo o wrapper do FiscalUI e só aparece em Dados do prestador.
         const fiscal = porId('fiscal');
-        const abaFiscal = alvo === 'prestador' || alvo === 'config';
+        const abaFiscal = alvo === 'prestador';
         if (fiscal) fiscal.style.display = abaFiscal ? 'block' : 'none';
+
+        // A antiga aba de configurações permanece apenas como área interna oculta,
+        // preservando os campos e a compatibilidade com a configuração já salva.
+        const configuracaoInterna = porId('nfseAbaConfig');
+        if (configuracaoInterna) configuracaoInterna.style.display = 'none';
 
         // Garante que o FiscalUI esteja sincronizado ao abrir uma aba fiscal.
         if (abaFiscal && global.FiscalUI && typeof global.FiscalUI.sincronizarAutenticacao === 'function') {

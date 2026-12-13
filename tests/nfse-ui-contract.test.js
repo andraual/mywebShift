@@ -31,6 +31,7 @@ test('módulos NFS-e carregam antes da interface e da inicialização do app', (
         'src/nfse/dps-payload.js',
         'src/nfse/emission-store.js',
         'src/nfse/agent-client.js',
+        'src/nfse/extension-bridge.js',
         'src/nfse/ui.js',
         'firebase-config.js',
         'app.js',

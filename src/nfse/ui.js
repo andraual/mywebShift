@@ -5,7 +5,6 @@
     const Billing = global.NfseBilling || {};
     const Payload = global.NfsePayload || {};
     const Store = global.NfseEmissionStore || {};
-    const Client = global.NfseAgentClient || {};
     const Config = global.FiscalConfig || {};
 
     let uidAtual = 'local';
@@ -15,13 +14,7 @@
     let carregado = false;
     let configVersao = 0;
     let contextoVersao = 0;
-    let capturaContexto = null;
-    const operacoesVersao = {
-        analise: 0,
-        preenchimento: 0,
-        verificacao: 0,
-        captura: 0
-    };
+    const operacoesVersao = { emissao: 0 };
 
     const estado = {
         unidades: [],
@@ -32,13 +25,7 @@
         config: null,
         historico: [],
         historicoErro: null,
-        pdfInfo: null,
-        preview: null,
-        payload: null,
-        preenchimento: null,
-        verificacao: null,
-        captura: null,
-        agenteOnline: false,
+        emissao: null,
         avisoHistoricoMostrado: false
     };
 
@@ -48,10 +35,6 @@
 
     function texto(valor) {
         return String(valor == null ? '' : valor).trim();
-    }
-
-    function digitos(valor) {
-        return texto(valor).replace(/\D/g, '');
     }
 
     function clonarConfiguracao(config) {
@@ -83,14 +66,12 @@
             contextoVersao: contextoVersao,
             config: clonarConfiguracao(estado.config),
             grupo: estado.grupo,
-            grupoChave: grupoChaveAtual(),
-            payload: estado.payload,
-            pdfInfo: estado.pdfInfo
+            grupoChave: grupoChaveAtual()
         }, extras || {});
     }
 
-    // A versão monotônica é a fonte de verdade; as referências de objetos
-    // protegem contra mudanças no payload, PDF, grupo ou preenchimento.
+    // A versão monotônica e as referências de grupo/configuração impedem que
+    // uma resposta atrasada sobrescreva uma seleção ou configuração mais nova.
     function contextoAindaValido(contexto) {
         if (!contexto) return false;
         if (contexto.uid !== uidAtual) return false;
@@ -98,24 +79,16 @@
         if (contexto.contextoVersao !== contextoVersao) return false;
         if (contexto.grupo !== estado.grupo) return false;
         if (contexto.grupoChave !== grupoChaveAtual()) return false;
-        if (contexto.payload !== estado.payload) return false;
-        if (contexto.pdfInfo !== estado.pdfInfo) return false;
-        if (Object.prototype.hasOwnProperty.call(contexto, 'preenchimento')
-            && contexto.preenchimento !== estado.preenchimento) return false;
-        if (Object.prototype.hasOwnProperty.call(contexto, 'verificacao')
-            && contexto.verificacao !== estado.verificacao) return false;
-        if (Object.prototype.hasOwnProperty.call(contexto, 'captura')
-            && contexto.captura !== estado.captura) return false;
         return true;
     }
 
-    function iniciarOperacao(categoria, extras) {
-        const chave = operacoesVersao[categoria] !== undefined ? categoria : 'preenchimento';
+    function iniciarOperacao(categoria) {
+        const chave = operacoesVersao[categoria] !== undefined ? categoria : 'emissao';
         operacoesVersao[chave] += 1;
         return {
             categoria: chave,
             versao: operacoesVersao[chave],
-            contexto: criarContextoOperacao(extras)
+            contexto: criarContextoOperacao()
         };
     }
 
@@ -125,56 +98,14 @@
         return contextoAindaValido(operacao.contexto);
     }
 
-    function restaurarRotulosOperacoes() {
-        const rotulos = {
-            nfseAnalisarPdf: 'Analisar PDF',
-            nfsePreencher: 'Preencher DPS',
-            nfseVerificar: 'Verificar preenchimento',
-            nfseCapturar: 'Capturar tela'
-        };
-        Object.keys(rotulos).forEach(function (id) {
-            const botao = porId(id);
-            if (botao) botao.textContent = rotulos[id];
-        });
-        atualizarBotoes();
-    }
-
-    function invalidarOperacoes(restaurarRotulos) {
+    function invalidarOperacoes() {
         Object.keys(operacoesVersao).forEach(function (categoria) {
             operacoesVersao[categoria] += 1;
         });
-        if (restaurarRotulos !== false) restaurarRotulosOperacoes();
-    }
-
-    function limparCaptura() {
-        estado.captura = null;
-        capturaContexto = null;
-        const captura = porId('nfseCaptura');
-        if (captura) captura.removeAttribute('src');
-        const wrap = porId('nfseCapturaWrap');
-        if (wrap) wrap.style.display = 'none';
     }
 
     function limparMensagens() {
         mostrarMensagens([]);
-    }
-
-    function criarContextoSalvamento() {
-        return criarContextoOperacao({
-            preenchimento: estado.preenchimento,
-            verificacao: estado.verificacao,
-            captura: estado.captura
-        });
-    }
-
-    function capturaPertenceAoContexto(contexto) {
-        if (!estado.captura || !capturaContexto || !contexto) return false;
-        if (capturaContexto.uid !== contexto.uid) return false;
-        if (capturaContexto.configVersao !== contexto.configVersao) return false;
-        if (capturaContexto.contextoVersao !== contexto.contextoVersao) return false;
-        if (capturaContexto.grupo !== contexto.grupo) return false;
-        if (capturaContexto.payload !== contexto.payload) return false;
-        return capturaContexto.preenchimento === estado.preenchimento;
     }
 
     function escapar(valor) {
@@ -242,36 +173,9 @@
         mostrarMensagens([mensagem], 'erro');
     }
 
-    function definirStatusAgente(online, detalhe) {
-        estado.agenteOnline = Boolean(online);
-        const el = porId('nfseStatusAgente');
-        if (!el) return;
-        el.className = 'nfse-status ' + (online ? 'nfse-status-online' : 'nfse-status-offline');
-        el.textContent = online
-            ? 'Agente local online. Emissão real bloqueada; o preenchimento exige revisão manual.'
-            : (detalhe || 'Agente local offline. Inicie tools/nfse-agent com npm start.');
-    }
-
-    async function verificarAgente() {
-        if (!Client || typeof Client.saude !== 'function') {
-            definirStatusAgente(false, 'Cliente do agente local não carregado.');
-            return false;
-        }
-        const input = porId('nfseAgentUrl');
-        if (input && !input.value) input.value = Client.obterBaseUrl ? Client.obterBaseUrl() : Client.URL_PADRAO;
-        try {
-            const saude = await Client.saude();
-            definirStatusAgente(Boolean(saude && saude.ok), null);
-            return true;
-        } catch (erro) {
-            definirStatusAgente(false, erro.message || 'Agente local offline.');
-            return false;
-        }
-    }
-
     function tomadorValido() {
         if (!estado.grupo || !estado.grupo.tomador) return false;
-        const documento = digitos(estado.grupo.tomador.documento);
+        const documento = texto(estado.grupo.tomador.documento).replace(/\D/g, '');
         const nome = texto(estado.grupo.tomador.nome);
         if (!documento || !nome) return false;
         const validadores = global.FiscalValidators || {};
@@ -280,41 +184,46 @@
         return false;
     }
 
-    function conferenciaAtual() {
-        const motivos = [];
-        const info = estado.pdfInfo;
-        if (!estado.grupo) motivos.push('Selecione uma competência e uma unidade.');
-        if (!info || !info.ok) {
-            motivos.push('Analise o PDF da nota/fatura para conferir o valor.');
-        } else if (estado.grupo) {
-            if (!Money.iguais || !Money.iguais(info.valorCentavos, estado.grupo.valorCentavos)) {
-                motivos.push('Divergência de valor entre o PDF e o MyShift. O preenchimento está bloqueado.');
+    function validarDadosEmissao() {
+        const erros = [];
+        const grupo = estado.grupo;
+        if (!grupo) {
+            erros.push('Selecione uma competência e uma unidade com plantões.');
+        } else {
+            if (!texto(grupo.competencia)) erros.push('A competência selecionada é inválida.');
+            if (!texto(grupo.unidadeChave)) erros.push('A unidade selecionada é inválida.');
+            if (!Number(grupo.valorCentavos) || Number(grupo.valorCentavos) <= 0) {
+                erros.push('O faturamento selecionado não possui valor positivo.');
             }
-            const documentoTomador = digitos(estado.grupo.tomador && estado.grupo.tomador.documento);
-            if (info.tomadorDocumento && documentoTomador && digitos(info.tomadorDocumento) !== documentoTomador) {
-                motivos.push('O documento do tomador no PDF diverge do cadastro da unidade.');
+            if (!Number(grupo.quantidadePlantoes)) {
+                erros.push('O faturamento selecionado não possui plantões.');
             }
-            if (info.competencia && info.competencia !== estado.grupo.competencia) {
-                motivos.push('A competência identificada no PDF diverge da competência selecionada.');
+            if (typeof Payload.validarTomador === 'function') {
+                Array.prototype.push.apply(erros, Payload.validarTomador(grupo.tomador) || []);
+            } else if (!tomadorValido()) {
+                erros.push('Cadastre CPF/CNPJ e nome do tomador na unidade.');
             }
         }
-        return { ok: motivos.length === 0 && Boolean(info && info.ok), motivos: motivos };
+
+        if (!estado.config) {
+            erros.push('Dados do prestador não carregados. Preencha a aba Dados do prestador.');
+        } else {
+            const validadores = global.FiscalValidators || {};
+            if (typeof validadores.validarPrestador === 'function') {
+                const validacao = validadores.validarPrestador(estado.config);
+                Array.prototype.push.apply(erros, validacao.erros || []);
+            } else if (!estado.config.prestador || !texto(estado.config.prestador.razaoSocial)) {
+                erros.push('Dados cadastrais do prestador estão incompletos.');
+            }
+        }
+
+        return { ok: erros.length === 0, erros: erros };
     }
 
     function atualizarBotoes() {
-        const conferencia = conferenciaAtual();
-        const temGrupo = Boolean(estado.grupo);
-        const podeConferir = temGrupo && conferencia.ok;
-        const desabilitar = function (id, valor) {
-            const botao = porId(id);
-            if (botao) botao.disabled = Boolean(valor);
-        };
-        desabilitar('nfseGerarPrevia', !podeConferir);
-        desabilitar('nfsePreencher', !podeConferir || !estado.payload);
-        desabilitar('nfseVerificar', !estado.preenchimento);
-        desabilitar('nfseCapturar', !estado.preenchimento);
-        desabilitar('nfseSalvarHistorico', !podeConferir);
-        desabilitar('nfseAnalisarPdf', !temGrupo);
+        const botao = porId('nfseEmitirNota');
+        const preparando = Boolean(estado.emissao && estado.emissao.status === 'preparando');
+        if (botao) botao.disabled = preparando || !estado.grupo;
     }
 
     function renderResumo() {
@@ -348,67 +257,15 @@
             : 'Não cadastrado');
         box.appendChild(dados);
 
-        if (!tomadorValido()) {
-            adicionarParagrafo(box, 'Cadastre CPF/CNPJ e nome do tomador na unidade antes de preencher a DPS.', 'fiscal-erro');
-        }
         if (grupo.avisos && grupo.avisos.length) adicionarLista(box, grupo.avisos);
-
-        const validacao = Payload.validar ? Payload.validar(estado.config, grupo) : { valido: false, erros: ['Módulo de payload não carregado.'] };
-        if (!validacao.valido) {
-            adicionarParagrafo(box, 'Pendências da configuração fiscal/tomador:', 'fiscal-erro');
-            adicionarLista(box, (validacao.erros || []).slice(0, 8));
+        const validacao = validarDadosEmissao();
+        if (validacao.ok) {
+            adicionarParagrafo(box, 'Dados do faturamento, prestador e tomador prontos para envio à extensão.', 'fiscal-ok');
         } else {
-            adicionarParagrafo(box, 'Configuração fiscal e tomador válidos para a prévia.', 'fiscal-ok');
+            adicionarParagrafo(box, 'Pendências antes de enviar:', 'fiscal-erro');
+            adicionarLista(box, validacao.erros);
         }
-        if (validacao.avisos && validacao.avisos.length) adicionarLista(box, validacao.avisos.slice(0, 6));
         atualizarBotoes();
-    }
-
-    function renderPdfResultado() {
-        const box = porId('nfsePdfResultado');
-        if (!box) return;
-        limparElemento(box);
-        const info = estado.pdfInfo;
-        if (!info) {
-            adicionarParagrafo(box, 'Nenhum PDF analisado.');
-            atualizarBotoes();
-            return;
-        }
-
-        if (!info.ok) {
-            adicionarParagrafo(box, 'Não foi possível confirmar o valor do PDF.', 'fiscal-erro');
-            if (info.motivo) adicionarParagrafo(box, 'Motivo: ' + info.motivo);
-            const candidatos = (info.candidatos || []).map(function (c) {
-                return Money.formatarBR ? Money.formatarBR(c.valorCentavos) : String(c.valorCentavos);
-            });
-            if (candidatos.length) adicionarParagrafo(box, 'Valores candidatos: ' + candidatos.join(', '));
-            adicionarLista(box, info.avisos || []);
-            atualizarBotoes();
-            return;
-        }
-
-        adicionarParagrafo(box, 'Valor identificado no PDF: ' + (Money.formatarBR ? Money.formatarBR(info.valorCentavos) : info.valorCentavos), 'fiscal-ok');
-        adicionarParagrafo(box, 'Método: ' + (info.metodo || 'texto') + ' · confiança: ' + Math.round(Number(info.confianca || 0) * 100) + '%');
-        if (info.competencia) adicionarParagrafo(box, 'Competência no PDF: ' + formatarCompetencia(info.competencia));
-        if (info.tomadorDocumento) {
-            adicionarParagrafo(box, 'Tomador no PDF: ' + (Money.mascararDocumento ? Money.mascararDocumento(info.tomadorDocumento) : info.tomadorDocumento));
-        }
-
-        const conferencia = conferenciaAtual();
-        if (conferencia.ok) {
-            adicionarParagrafo(box, 'Conferência aprovada: o valor do PDF coincide com o MyShift.', 'fiscal-ok');
-        } else {
-            adicionarParagrafo(box, 'Conferência bloqueada:', 'fiscal-erro');
-            adicionarLista(box, conferencia.motivos);
-        }
-        if (info.avisos && info.avisos.length) adicionarLista(box, info.avisos);
-        atualizarBotoes();
-    }
-
-    function renderPrevia() {
-        const pre = porId('nfsePreview');
-        if (!pre) return;
-        pre.textContent = estado.preview && estado.preview.xml ? estado.preview.xml : 'Nenhuma prévia gerada.';
     }
 
     function renderHistorico() {
@@ -420,7 +277,7 @@
             return;
         }
         if (!estado.historico.length) {
-            adicionarParagrafo(box, 'Nenhuma conferência salva neste usuário.');
+            adicionarParagrafo(box, 'Nenhuma emissão preparada neste usuário.');
             return;
         }
         estado.historico.forEach(function (registro) {
@@ -441,10 +298,14 @@
             const detalhe = document.createElement('div');
             detalhe.className = 'nfse-historico-detalhe';
             const valor = registro.faturamento && registro.faturamento.valorCentavos;
-            const pdf = registro.conferenciaPdf && registro.conferenciaPdf.valorCentavos;
-            detalhe.textContent = 'MyShift: ' + (Money.formatarBR ? Money.formatarBR(valor) : valor)
-                + (pdf != null ? ' · PDF: ' + (Money.formatarBR ? Money.formatarBR(pdf) : pdf) : '')
-                + ' · Atualizado em ' + formatarDataHora(registro.atualizadoEm);
+            const nfse = registro.nfse || {};
+            const numeroNfse = nfse.numero || nfse.numeroNfse || nfse['numeroNFS-e'] || null;
+            const partes = [
+                'MyShift: ' + (Money.formatarBR ? Money.formatarBR(valor) : valor)
+            ];
+            if (numeroNfse) partes.push('NFS-e: ' + numeroNfse);
+            partes.push('Atualizado em ' + formatarDataHora(registro.atualizadoEm || registro.criadoEm));
+            detalhe.textContent = partes.join(' · ');
             card.appendChild(detalhe);
 
             box.appendChild(card);
@@ -510,18 +371,10 @@
         contextoVersao += 1;
         invalidarOperacoes();
         estado.grupo = chave && Billing.buscarGrupo ? Billing.buscarGrupo(estado.grupos, chave) : null;
-        estado.pdfInfo = null;
-        estado.preview = null;
-        estado.payload = null;
-        estado.preenchimento = null;
-        estado.verificacao = null;
-        limparCaptura();
+        estado.emissao = null;
         limparMensagens();
-        const pdf = porId('nfsePdf');
-        if (pdf) pdf.value = '';
         renderResumo();
-        renderPdfResultado();
-        renderPrevia();
+        atualizarBotoes();
     }
 
     async function carregarUnidades() {
@@ -564,7 +417,7 @@
             if (erro && (erro.code === 'permission-denied' || /permission/i.test(erro.message || ''))) {
                 estado.historicoErro = 'Histórico indisponível até que as regras do Firestore para nfse_emissoes sejam publicadas.';
             } else {
-                estado.historicoErro = 'Não foi possível carregar o histórico de conferências.';
+                estado.historicoErro = 'Não foi possível carregar o histórico de emissões.';
             }
         }
     }
@@ -578,7 +431,6 @@
         configVersao += 1;
         contextoVersao += 1;
         invalidarOperacoes();
-        limparCaptura();
         limparMensagens();
         try {
             const user = global.firebase && global.firebase.auth ? global.firebase.auth().currentUser : null;
@@ -592,17 +444,9 @@
                 estado.config = null;
                 estado.historico = [];
                 estado.historicoErro = null;
-                estado.pdfInfo = null;
-                estado.preview = null;
-                estado.payload = null;
-                estado.preenchimento = null;
-                estado.verificacao = null;
-                limparCaptura();
+                estado.emissao = null;
                 renderCompetencias();
-                renderPdfResultado();
-                renderPrevia();
                 renderHistorico();
-                definirStatusAgente(false, 'Entre no MyShift para carregar os dados.');
                 return;
             }
             uidAtual = user.uid;
@@ -610,15 +454,9 @@
             await Promise.all([carregarUnidades(), carregarPlantoes(), carregarHistorico()]);
             estado.grupos = Billing.agruparFaturamento ? Billing.agruparFaturamento(estado.plantoes, estado.unidades) : [];
             estado.grupo = null;
-            estado.pdfInfo = null;
-            estado.preview = null;
-            estado.payload = null;
-            estado.preenchimento = null;
-            estado.verificacao = null;
-            limparCaptura();
+            estado.emissao = null;
             renderCompetencias();
             renderHistorico();
-            await verificarAgente();
             const usuarioAtual = global.firebase && global.firebase.auth ? global.firebase.auth().currentUser : null;
             if (usuarioAtual && usuarioAtual.uid === uidAtual) {
                 carregado = true;
@@ -642,333 +480,104 @@
         estado.config = Config.carregar ? Config.carregar(uidAtual) : null;
         const configNova = serializarConfiguracao(estado.config);
 
-        // Se a configuração salva mudou, invalida todos os artefatos derivados.
-        // Competência, unidade selecionada e PDF carregado permanecem intactos,
-        // mas preenchimento, verificação, captura e mensagens não podem sobreviver.
         if (uidAtual !== uidAnterior || configAnterior !== configNova) {
             configVersao += 1;
             contextoVersao += 1;
             invalidarOperacoes();
-            estado.preview = null;
-            estado.payload = null;
-            estado.preenchimento = null;
-            estado.verificacao = null;
-            limparCaptura();
+            estado.emissao = null;
             limparMensagens();
-            renderPrevia();
         }
         renderResumo();
     }
 
-    async function analisarPdf() {
-        const input = porId('nfsePdf');
-        const file = input && input.files && input.files[0];
-        if (!file) {
-            mostrarMensagens(['Selecione um arquivo PDF.'], 'erro');
-            return;
-        }
-        if (!estado.grupo) {
-            mostrarMensagens(['Selecione a competência e a unidade antes de analisar o PDF.'], 'erro');
-            return;
-        }
-
-        // Uma nova análise invalida qualquer preenchimento/captura anterior.
-        contextoVersao += 1;
-        invalidarOperacoes();
-        estado.pdfInfo = null;
-        estado.preview = null;
-        estado.payload = null;
-        estado.preenchimento = null;
-        estado.verificacao = null;
-        limparCaptura();
-        limparMensagens();
-        renderPdfResultado();
-        renderPrevia();
-        const operacao = iniciarOperacao('analise');
-        const botao = porId('nfseAnalisarPdf');
-        if (botao) { botao.disabled = true; botao.textContent = 'Analisando...'; }
-        try {
-            if (!Client || typeof Client.analisarPdf !== 'function') throw new Error('Cliente do agente local não carregado.');
-            const info = await Client.analisarPdf(file);
-            if (!operacaoAindaAtual(operacao)) return;
-            estado.pdfInfo = info;
-            renderPdfResultado();
-            renderPrevia();
-            if (estado.pdfInfo && estado.pdfInfo.ok && conferenciaAtual().ok) {
-                mostrarMensagens(['PDF conferido. Gere a prévia local antes de preencher.'], 'ok');
-            }
-        } catch (erro) {
-            if (!operacaoAindaAtual(operacao)) return;
-            estado.pdfInfo = null;
-            renderPdfResultado();
-            mostrarMensagemErro(erro);
-        } finally {
-            // O pdfInfo muda ao aplicar o resultado; a versão da operação é o
-            // critério correto para decidir quem pode restaurar o botão.
-            if (operacoesVersao.analise === operacao.versao) {
-                if (botao) { botao.textContent = 'Analisar PDF'; botao.disabled = !estado.grupo; }
-                atualizarBotoes();
-            }
-        }
-    }
-
-    function invalidarPreviaAtual() {
-        contextoVersao += 1;
-        invalidarOperacoes();
-        estado.preview = null;
-        estado.payload = null;
-        estado.preenchimento = null;
-        estado.verificacao = null;
-        limparCaptura();
-        renderPrevia();
-        atualizarBotoes();
-    }
-
-    function gerarPrevia() {
-        if (!estado.grupo) return false;
-        const conferencia = conferenciaAtual();
-        if (!conferencia.ok) {
-            invalidarPreviaAtual();
-            mostrarMensagens(conferencia.motivos, 'erro');
-            return false;
-        }
-        try {
-            const validacao = Payload.validar(estado.config, estado.grupo);
-            if (!validacao.valido) {
-                invalidarPreviaAtual();
-                mostrarMensagens(validacao.erros || ['Configuração fiscal inválida.'], 'erro');
-                return false;
-            }
-            const preview = Payload.montarPreview(estado.config, estado.grupo);
-            const payload = Payload.montarPayloadAgente(estado.config, estado.grupo, { pdfInfo: estado.pdfInfo });
-            invalidarPreviaAtual();
-            estado.preview = preview;
-            estado.payload = payload;
-            renderPrevia();
-            if (!preview.valido) {
-                mostrarMensagens(preview.erros || ['Não foi possível gerar a prévia.'], 'erro');
-                atualizarBotoes();
-                return false;
-            }
-            mostrarMensagens(['Prévia local gerada. Ela não é assinada e não foi transmitida.'], 'ok');
-            atualizarBotoes();
-            return true;
-        } catch (erro) {
-            console.error('Erro ao gerar prévia NFS-e:', erro);
-            invalidarPreviaAtual();
-            mostrarMensagemErro(erro);
-            return false;
-        }
-    }
-
-    async function abrirNavegador() {
-        const botao = porId('nfseAbrirNavegador');
-        if (botao) botao.disabled = true;
-        mostrarMensagens([]);
-        try {
-            await verificarAgente();
-            const resultado = await Client.abrirEmissor();
-            mostrarMensagens([
-                'Chromium aberto em ' + (resultado && resultado.url ? resultado.url : 'Emissor Nacional') + '.',
-                'Faça login no GOV.BR manualmente. O agente não solicita, não armazena e não contorna senha, CAPTCHA ou 2FA.'
-            ], 'ok');
-        } catch (erro) {
-            mostrarMensagemErro(erro);
-            definirStatusAgente(false, erro.message);
-        } finally {
-            if (botao) botao.disabled = false;
-        }
-    }
-
-    async function preencherDps() {
-        if (!estado.payload && !gerarPrevia()) return;
-        if (!estado.payload) return;
-
-        // Uma nova tentativa de preenchimento invalida imediatamente qualquer
-        // resultado anterior e qualquer verificação/captura em andamento.
-        contextoVersao += 1;
-        invalidarOperacoes();
-        estado.preenchimento = null;
-        estado.verificacao = null;
-        limparCaptura();
-        limparMensagens();
-        const payloadUsado = estado.payload;
-        const operacao = iniciarOperacao('preenchimento');
-        const botao = porId('nfsePreencher');
-        if (botao) { botao.disabled = true; botao.textContent = 'Preenchendo...'; }
-        atualizarBotoes();
-        try {
-            const resultadoBruto = await Client.preencherDps(payloadUsado);
-            if (!operacaoAindaAtual(operacao)) return;
-            estado.preenchimento = resultadoBruto;
-            estado.verificacao = null;
-            const resultado = estado.preenchimento || {};
-            const contextoSalvar = Object.assign({}, operacao.contexto, {
-                preenchimento: estado.preenchimento,
-                verificacao: estado.verificacao
-            });
-            if (resultado.motivo === 'login_necessario') {
-                definirStatusAgente(true, null);
-                mostrarMensagens(['Faça login no GOV.BR na janela do Chromium e clique em Preencher DPS novamente.'], 'aviso');
-            } else if (resultado.ok) {
-                const faltando = (resultado.naoEncontrados || []).concat(resultado.falhas || []);
-                mostrarMensagens([
-                    'Campos preenchidos: ' + (resultado.preenchidos || []).join(', ') + '.',
-                    faltando.length ? 'Campos não preenchidos automaticamente: ' + faltando.join(', ') + '.' : 'Todos os campos previstos foram localizados.',
-                    'Revise tudo no Emissor Nacional. O agente não clica em Emitir.'
-                ], faltando.length ? 'aviso' : 'ok');
-                await salvarHistorico(
-                    faltando.length ? 'necessita_intervencao' : 'preenchido_aguardando_autorizacao',
-                    { contexto: contextoSalvar, automatico: true }
-                );
-            } else {
-                mostrarMensagens(['O agente não localizou os campos da DPS. Ajuste os seletores ou preencha manualmente.'], 'erro');
-            }
-        } catch (erro) {
-            if (!operacaoAindaAtual(operacao)) return;
-            mostrarMensagemErro(erro);
-        } finally {
-            if (operacaoAindaAtual(operacao)) {
-                if (botao) { botao.textContent = 'Preencher DPS'; botao.disabled = !estado.payload; }
-                atualizarBotoes();
-            }
-        }
-    }
-
-    async function verificarPreenchimento() {
-        if (!estado.payload || !estado.preenchimento) {
-            mostrarMensagens(['Gere a prévia e preencha a DPS antes de verificar.'], 'erro');
-            return;
-        }
-        estado.verificacao = null;
-        limparMensagens();
-        const payloadUsado = estado.payload;
-        const operacao = iniciarOperacao('verificacao', {
-            preenchimento: estado.preenchimento
+    function montarDadosEmissao(contexto, emissaoId) {
+        const grupo = contexto.grupo;
+        const dados = Payload.montarPayloadAgente(contexto.config, grupo, {});
+        return Object.assign({}, dados, {
+            emissaoId: emissaoId,
+            origem: 'myshift',
+            unidade: {
+                chave: grupo.unidadeChave,
+                id: grupo.unidadeId || null,
+                nome: grupo.unidadeNome,
+                local: grupo.local,
+                horas: grupo.horas,
+                quantidadePlantoes: grupo.quantidadePlantoes,
+                valorCentavos: grupo.valorCentavos
+            },
+            resumo: {
+                competencia: grupo.competencia,
+                valorCentavos: grupo.valorCentavos,
+                valorFormatado: Money.formatarBR ? Money.formatarBR(grupo.valorCentavos) : String(grupo.valorCentavos),
+                horas: grupo.horas,
+                quantidadePlantoes: grupo.quantidadePlantoes
+            },
+            bloqueioEmissaoReal: true
         });
-        const botao = porId('nfseVerificar');
-        if (botao) { botao.disabled = true; botao.textContent = 'Verificando...'; }
-        try {
-            const resultadoBruto = await Client.verificarPreenchimento(payloadUsado);
-            if (!operacaoAindaAtual(operacao)) return;
-            estado.verificacao = resultadoBruto;
-            const resultado = estado.verificacao || {};
-            const contextoSalvar = Object.assign({}, operacao.contexto, {
-                preenchimento: estado.preenchimento,
-                verificacao: estado.verificacao
-            });
-            if (resultado.motivo === 'login_necessario') {
-                mostrarMensagens(['Faça login no GOV.BR na janela do Chromium e verifique novamente.'], 'aviso');
-            } else if (resultado.ok) {
-                mostrarMensagens(['Todos os campos conferidos coincidem com o payload. Confira visualmente e conclua manualmente no Emissor Nacional.'], 'ok');
-                await salvarHistorico('preenchido_aguardando_autorizacao', {
-                    contexto: contextoSalvar,
-                    automatico: true
-                });
-            } else {
-                const divergentes = (resultado.campos || []).filter(function (campo) { return !campo.encontrado || !campo.confere; }).map(function (campo) { return campo.campo; });
-                mostrarMensagens(['Divergências ou campos ausentes: ' + (divergentes.join(', ') || 'nenhum campo localizado') + '.'], 'erro');
-            }
-        } catch (erro) {
-            if (!operacaoAindaAtual(operacao)) return;
-            mostrarMensagemErro(erro);
-        } finally {
-            if (operacaoAindaAtual(operacao)) {
-                if (botao) { botao.textContent = 'Verificar preenchimento'; botao.disabled = false; }
-                atualizarBotoes();
-            }
-        }
     }
 
-    async function capturarTela() {
-        if (!estado.preenchimento) {
-            mostrarMensagens(['Preencha a DPS antes de capturar a tela.'], 'erro');
-            return;
+    function mensagensResposta(resposta) {
+        const r = resposta || {};
+        if (r.status === 'aguardando_emissor') {
+            return [
+                r.mensagem || 'Dados enviados à extensão. Abra o Emissor Nacional e use o botão da extensão MyShift NFS-e para preencher a DPS.',
+                'O MyShift não transmite nem confirma a emissão. Revise todos os campos no portal e conclua manualmente.'
+            ];
         }
-        const operacao = iniciarOperacao('captura', {
-            preenchimento: estado.preenchimento
-        });
-        const botao = porId('nfseCapturar');
-        if (botao) { botao.disabled = true; botao.textContent = 'Capturando...'; }
-        limparMensagens();
-        try {
-            const resultado = await Client.capturarPreenchimento();
-            if (!operacaoAindaAtual(operacao)) return;
-            if (!resultado || !resultado.imagemBase64) throw new Error('O agente não retornou a captura de tela.');
-            estado.captura = resultado.imagemBase64;
-            capturaContexto = {
-                uid: operacao.contexto.uid,
-                configVersao: operacao.contexto.configVersao,
-                contextoVersao: operacao.contexto.contextoVersao,
-                grupo: operacao.contexto.grupo,
-                payload: operacao.contexto.payload,
-                preenchimento: operacao.contexto.preenchimento,
-                capturadaEm: new Date().toISOString()
-            };
-            const img = porId('nfseCaptura');
-            const wrap = porId('nfseCapturaWrap');
-            if (img) img.src = 'data:' + (resultado.mimeType || 'image/png') + ';base64,' + resultado.imagemBase64;
-            if (wrap) wrap.style.display = 'block';
-            mostrarMensagens(['Captura gerada apenas nesta sessão. Ela não é salva no histórico.'], 'ok');
-        } catch (erro) {
-            if (!operacaoAindaAtual(operacao)) return;
-            mostrarMensagemErro(erro);
-        } finally {
-            if (operacaoAindaAtual(operacao)) {
-                if (botao) { botao.textContent = 'Capturar tela'; botao.disabled = false; }
-                atualizarBotoes();
-            }
+        if (r.status === 'preenchimento_parcial') {
+            return [
+                r.mensagem || 'A extensão preencheu parte dos campos.',
+                'Campos preenchidos: ' + ((r.preenchidos || []).join(', ') || 'nenhum') + '.',
+                'Revise e complete o restante no Emissor Nacional. Nenhuma emissão foi transmitida pelo MyShift.'
+            ];
         }
+        if (r.status === 'preenchido') {
+            const preenchidos = (r.preenchidos || []).join(', ');
+            const faltando = (r.naoEncontrados || []).concat(r.falhas || []);
+            return [
+                preenchidos ? 'Campos preenchidos pela extensão: ' + preenchidos + '.' : 'A extensão concluiu o preenchimento assistido.',
+                faltando.length ? 'Campos não preenchidos automaticamente: ' + faltando.join(', ') + '.' : 'Todos os campos previstos foram localizados.',
+                'Revise tudo no Emissor Nacional e confirme manualmente. Nenhuma emissão foi transmitida pelo MyShift.'
+            ];
+        }
+        return [
+            'Dados encaminhados à extensão para preenchimento assistido.',
+            'Revise os campos no Emissor Nacional e confirme manualmente. Nenhuma emissão foi transmitida pelo MyShift.'
+        ];
     }
 
     function resumoPreenchimento() {
-        if (!estado.preenchimento) return null;
+        const emissao = estado.emissao;
+        if (!emissao) return null;
+        const resposta = emissao.resposta || {};
         return {
-            ok: Boolean(estado.preenchimento.ok),
-            motivo: estado.preenchimento.motivo || null,
-            preenchidos: estado.preenchimento.preenchidos || [],
-            naoEncontrados: estado.preenchimento.naoEncontrados || [],
-            falhas: estado.preenchimento.falhas || [],
-            verificado: Boolean(estado.verificacao && estado.verificacao.ok),
-            camposVerificados: estado.verificacao && estado.verificacao.campos
-                ? estado.verificacao.campos.map(function (campo) { return { campo: campo.campo, encontrado: Boolean(campo.encontrado), confere: Boolean(campo.confere) }; })
-                : []
+            ok: emissao.status === 'aguardando_confirmacao',
+            motivo: emissao.status,
+            statusPortal: resposta.status || null,
+            preenchidos: resposta.preenchidos || [],
+            naoEncontrados: resposta.naoEncontrados || [],
+            falhas: resposta.falhas || [],
+            verificado: false,
+            camposVerificados: []
         };
     }
 
     async function salvarHistorico(status, opcoes) {
         const op = opcoes && typeof opcoes === 'object' ? opcoes : {};
-        const contexto = op.contexto || criarContextoSalvamento();
+        const contexto = op.contexto || criarContextoOperacao();
 
-        // Um resultado assíncrono invalidado nunca pode virar registro válido.
         if (!contextoAindaValido(contexto)) {
-            if (!op.automatico) {
-                mostrarMensagens(['A operação foi cancelada porque a configuração ou o faturamento mudou. Gere a prévia novamente.'], 'aviso');
-            }
             return null;
         }
 
         const grupo = contexto.grupo;
         const config = contexto.config;
-        if (!grupo) {
-            mostrarMensagens(['Selecione o faturamento antes de salvar.'], 'erro');
-            return null;
-        }
-        if (!config) {
-            mostrarMensagens(['Configuração fiscal não carregada.'], 'erro');
-            return null;
-        }
-
-        const infoPdf = contexto.pdfInfo;
-        const preenchimento = resumoPreenchimento();
-        // A evidência só entra se a captura pertence à mesma configuração,
-        // payload e preenchimento da operação que está sendo salva.
-        const evidencia = estado.captura && capturaPertenceAoContexto(contexto)
-            ? { capturaGerada: true, capturadaEm: capturaContexto.capturadaEm }
-            : null;
+        if (!grupo || !config) return null;
+        if (!Store.criarId || !Store.montarRegistro || !Store.salvarRascunho) return null;
+        if (!global.firebase || !global.firebase.firestore) return null;
 
         try {
-            const emissaoId = await Store.criarId(
+            const emissaoId = op.emissaoId || await Store.criarId(
                 contexto.uid,
                 grupo.competencia,
                 grupo.unidadeChave,
@@ -976,30 +585,18 @@
                 grupo.origemCanonica
             );
 
-            // Revalida após o await: grupo, configuração ou operação podem ter
-            // mudado enquanto o identificador estava sendo calculado.
-            if (!contextoAindaValido(contexto)) {
-                if (!op.automatico) {
-                    mostrarMensagens(['A operação foi cancelada porque a configuração ou o faturamento mudou.'], 'aviso');
-                }
-                return null;
-            }
+            if (!contextoAindaValido(contexto)) return null;
 
             const registro = Store.montarRegistro(contexto.uid, grupo, {
                 emissaoId: emissaoId,
-                status: status || 'conferido',
+                status: status || 'preenchendo',
                 config: config,
-                conferencia: infoPdf ? {
-                    valorCentavos: infoPdf.valorCentavos,
-                    metodo: infoPdf.metodo,
-                    confianca: infoPdf.confianca,
-                    hashSha256: infoPdf.hashSha256,
-                    nomeArquivo: infoPdf.nomeArquivo,
-                    candidatos: infoPdf.candidatos
-                } : null,
-                preenchimento: preenchimento,
-                evidencia: evidencia,
-                avisos: (infoPdf && infoPdf.avisos) || []
+                conferencia: null,
+                preenchimento: Object.prototype.hasOwnProperty.call(op, 'preenchimento')
+                    ? op.preenchimento
+                    : resumoPreenchimento(),
+                evidencia: null,
+                avisos: []
             });
             await Store.salvarRascunho(global.firebase.firestore(), contexto.uid, registro, {
                 serverTimestamp: function () { return global.firebase.firestore.FieldValue.serverTimestamp(); }
@@ -1007,39 +604,117 @@
             estado.historicoErro = null;
             await carregarHistorico();
             renderHistorico();
-            mostrarMensagens(['Conferência salva no histórico individual.'], 'ok');
             return registro;
         } catch (erro) {
             if (erro && (erro.code === 'permission-denied' || /permission/i.test(erro.message || ''))) {
                 if (!estado.avisoHistoricoMostrado) {
                     estado.avisoHistoricoMostrado = true;
-                    mostrarMensagens(['A conferência não foi salva: as regras do Firestore para nfse_emissoes ainda não foram publicadas.'], 'aviso');
+                    if (!op.automatico && !op.silencioso) {
+                        mostrarMensagens(['A preparação não foi salva: as regras do Firestore para nfse_emissoes ainda não foram publicadas.'], 'aviso');
+                    }
                 }
             } else {
                 console.error('Erro ao salvar histórico NFS-e:', erro);
-                mostrarMensagemErro(erro);
+                if (!op.silencioso) mostrarMensagemErro(erro);
             }
             return null;
         }
     }
 
-    async function salvarConferenciaManual() {
-        const contexto = criarContextoSalvamento();
-        const status = estado.verificacao && estado.verificacao.ok
-            ? 'preenchido_aguardando_autorizacao'
-            : (estado.preenchimento ? 'necessita_intervencao' : 'conferido');
-        await salvarHistorico(status, { contexto: contexto });
-    }
+    async function emitirNota() {
+        if (estado.emissao && estado.emissao.status === 'preparando') return false;
 
-    function salvarUrlAgente() {
-        const input = porId('nfseAgentUrl');
-        if (!input) return;
+        const validacao = validarDadosEmissao();
+        if (!validacao.ok) {
+            mostrarMensagens(validacao.erros, 'erro');
+            return false;
+        }
+
+        const ponte = global.NfseExtensionBridge;
+        if (!ponte || typeof ponte.prepararEmissao !== 'function') {
+            mostrarMensagens([
+                'Extensão MyShift NFS-e não encontrada. Instale ou ative a extensão, recarregue o MyShift e tente novamente.'
+            ], 'erro');
+            return false;
+        }
+
+        limparMensagens();
+        contextoVersao += 1;
+        invalidarOperacoes();
+        estado.emissao = { status: 'preparando' };
+        const operacao = iniciarOperacao('emissao');
+        const contexto = operacao.contexto;
+        const botao = porId('nfseEmitirNota');
+        if (botao) {
+            botao.disabled = true;
+            botao.textContent = 'Preparando...';
+        }
+        atualizarBotoes();
+
+        let emissaoId = null;
         try {
-            Client.configurar(input.value);
-            mostrarMensagens(['Endereço do agente atualizado.'], 'ok');
-            verificarAgente();
+            emissaoId = await Store.criarId(
+                contexto.uid,
+                contexto.grupo.competencia,
+                contexto.grupo.unidadeChave,
+                contexto.grupo.valorCentavos,
+                contexto.grupo.origemCanonica
+            );
+            if (!operacaoAindaAtual(operacao)) return false;
+
+            const dados = montarDadosEmissao(contexto, emissaoId);
+            estado.emissao = { status: 'preparando', dados: dados };
+
+            // Registra a preparação iniciada. O estado nunca é "emitida" sem
+            // confirmação real do portal.
+            await salvarHistorico('preenchendo', {
+                contexto: contexto,
+                emissaoId: emissaoId,
+                automatico: true,
+                preenchimento: { ok: false, motivo: 'preparacao_iniciada', verificado: false }
+            });
+
+            const resposta = await ponte.prepararEmissao(dados);
+            if (!operacaoAindaAtual(operacao)) return false;
+
+            if (resposta && resposta.ok === false) {
+                throw Object.assign(new Error(resposta.erro || 'A extensão não conseguiu preparar o preenchimento.'), {
+                    codigo: resposta.codigo || 'falha_extensao'
+                });
+            }
+
+            estado.emissao = {
+                status: 'aguardando_confirmacao',
+                resposta: resposta || {},
+                dados: dados
+            };
+            await salvarHistorico('preenchido_aguardando_autorizacao', {
+                contexto: contexto,
+                emissaoId: emissaoId,
+                automatico: true
+            });
+            mostrarMensagens(mensagensResposta(resposta), 'ok');
+            return true;
         } catch (erro) {
+            if (!operacaoAindaAtual(operacao)) return false;
+            estado.emissao = {
+                status: 'falha',
+                erro: erro && erro.message ? erro.message : 'Falha ao preparar a emissão.',
+                codigo: erro && erro.codigo ? erro.codigo : null
+            };
+            await salvarHistorico('necessita_intervencao', {
+                contexto: contexto,
+                emissaoId: emissaoId || undefined,
+                automatico: true,
+                preenchimento: { ok: false, motivo: erro && erro.codigo ? erro.codigo : 'falha_extensao', verificado: false }
+            });
             mostrarMensagemErro(erro);
+            return false;
+        } finally {
+            if (botao) {
+                botao.textContent = 'Emitir nota';
+            }
+            atualizarBotoes();
         }
     }
 
@@ -1054,9 +729,6 @@
         if (!porId('nfse')) return;
         inicializado = true;
 
-        const inputUrl = porId('nfseAgentUrl');
-        if (inputUrl && Client.URL_PADRAO) inputUrl.value = Client.obterBaseUrl ? Client.obterBaseUrl() : Client.URL_PADRAO;
-
         const competencia = porId('nfseCompetencia');
         if (competencia) competencia.addEventListener('change', renderUnidadesCompetencia);
         const unidade = porId('nfseUnidade');
@@ -1066,17 +738,9 @@
             const el = porId(id);
             if (el) el.addEventListener(evento, acao);
         };
-        bind('nfseAnalisarPdf', 'click', analisarPdf);
-        bind('nfseGerarPrevia', 'click', gerarPrevia);
-        bind('nfseAbrirNavegador', 'click', abrirNavegador);
-        bind('nfsePreencher', 'click', preencherDps);
-        bind('nfseVerificar', 'click', verificarPreenchimento);
-        bind('nfseCapturar', 'click', capturarTela);
-        bind('nfseSalvarHistorico', 'click', salvarConferenciaManual);
-        bind('nfseAgentUrlSalvar', 'click', salvarUrlAgente);
+        bind('nfseEmitirNota', 'click', emitirNota);
         bind('nfseAtualizar', 'click', carregar);
 
-        renderPrevia();
         renderHistorico();
         atualizarBotoes();
 
@@ -1104,7 +768,7 @@
         carregar: carregar,
         estaCarregada: estaCarregada,
         selecionarGrupo: selecionarGrupo,
-        gerarPrevia: gerarPrevia,
+        emitirNota: emitirNota,
         salvarHistorico: salvarHistorico,
         atualizarConfiguracao: atualizarConfiguracao
     };

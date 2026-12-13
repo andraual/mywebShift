@@ -127,7 +127,7 @@
         }
         return { valido: true };
       }
-      function validarTribISSQNEmissor(tribISSQN) {
+      function validarTribISSQNEmissor2(tribISSQN) {
         const cod = String(tribISSQN || "").trim();
         const valoresValidos = ["1", "2", "3", "4"];
         if (!valoresValidos.includes(cod)) {
@@ -151,13 +151,16 @@
         return { valido: true };
       }
       function formatarCNPJParaEmissor2(cnpj) {
-        return (cnpj || "").replace(/\D/g, "").padStart(14, "0").slice(0, 14);
+        const digitos = (cnpj || "").replace(/\D/g, "");
+        return digitos.length === 14 ? digitos : "";
       }
       function formatarCPFParaEmissor2(cpf) {
-        return (cpf || "").replace(/\D/g, "").padStart(11, "0").slice(0, 11);
+        const digitos = (cpf || "").replace(/\D/g, "");
+        return digitos.length === 11 ? digitos : "";
       }
       function formatarCodigoIbgeParaEmissor2(codigoIbge) {
-        return (codigoIbge || "").replace(/\D/g, "").padStart(7, "0").slice(0, 7);
+        const digitos = (codigoIbge || "").replace(/\D/g, "");
+        return digitos.length === 7 ? digitos : "";
       }
       function formatarDescricaoServico2(descricao) {
         const texto = String(descricao || "").trim();
@@ -243,7 +246,7 @@
           validarCTribNac: validarCTribNac2,
           validarCNBS: validarCNBS2,
           validarAliquotaEmissor: validarAliquotaEmissor2,
-          validarTribISSQNEmissor,
+          validarTribISSQNEmissor: validarTribISSQNEmissor2,
           validarCodigoIbgeEmissor,
           formatarCNPJParaEmissor: formatarCNPJParaEmissor2,
           formatarCPFParaEmissor: formatarCPFParaEmissor2,
@@ -372,6 +375,7 @@
   var MODULO = "content-script";
   var estado = {
     configuracaoFiscal: null,
+    dadosEmissao: null,
     camposPreenchidos: /* @__PURE__ */ new Map(),
     camposNaoEncontrados: /* @__PURE__ */ new Map(),
     iniecaoAtiva: false
@@ -398,6 +402,34 @@
               preenchidos: [],
               naoEncontrados: [],
               falhas: [erro.message || "Erro desconhecido"]
+            });
+          } catch (e) {
+          }
+        });
+        return true;
+      }
+      if (message.action === "myshift:preencher-emissao") {
+        processarPreenchimentoNFS(message.dados).then((resultado) => {
+          try {
+            sendResponse({
+              ok: Boolean(resultado.sucesso),
+              status: resultado.sucesso ? "concluido" : "interrompido",
+              mensagem: resultado.mensagem || "Preenchimento concluído",
+              preenchidos: resultado.preenchidos || [],
+              naoEncontrados: resultado.naoEncontrados || [],
+              falhas: resultado.falhas || []
+            });
+          } catch (e) {
+          }
+        }).catch((erro) => {
+          try {
+            sendResponse({
+              ok: false,
+              status: "erro",
+              mensagem: erro?.message || "Erro desconhecido durante o preenchimento",
+              preenchidos: [],
+              naoEncontrados: [],
+              falhas: [erro?.message || "Erro desconhecido"]
             });
           } catch (e) {
           }
@@ -481,16 +513,109 @@
       }
     });
   }
+  function obterEmissaoPendente() {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ action: "myshift:obter-emissao-pendente" }, (resposta) => {
+          if (chrome.runtime.lastError) {
+            resolve(null);
+            return;
+          }
+          if (resposta && resposta.ok && resposta.pendente && resposta.pendente.dados) {
+            resolve(resposta.pendente.dados);
+            return;
+          }
+          resolve(null);
+        });
+      } catch (erro) {
+        resolve(null);
+      }
+    });
+  }
+  function extrairEnvelopeEmissao(dados) {
+    const candidatos = [dados, dados && dados.dados, dados && dados.payload];
+    for (const candidato of candidatos) {
+      if (!candidato || typeof candidato !== "object" || Array.isArray(candidato)) continue;
+      if (candidato.bloqueioEmissaoReal !== true) continue;
+      if (!candidato.prestador && !candidato.tomador) continue;
+      return candidato;
+    }
+    return null;
+  }
+  async function resolverDadosEmissao(dados) {
+    const direto = extrairEnvelopeEmissao(dados);
+    if (direto) return direto;
+    return extrairEnvelopeEmissao(await obterEmissaoPendente());
+  }
+  function configuracaoDeEnvelope(envelope) {
+    const prestador = envelope.prestador || {};
+    const endereco = prestador.endereco || {};
+    const regTrib = prestador.regTrib || {};
+    const servico = envelope.servico || {};
+    return {
+      versao: envelope.versao || 1,
+      ambiente: envelope.ambiente || "",
+      serie: envelope.serie || "",
+      proximoNumeroDps: envelope.numeroDps || "",
+      prestador: {
+        tipoInscricao: prestador.tipoInscricao || "",
+        cnpj: prestador.documento || prestador.cnpj || "",
+        im: prestador.inscricaoMunicipal || prestador.im || "",
+        razaoSocial: prestador.nome || prestador.razaoSocial || "",
+        email: prestador.email || "",
+        telefone: prestador.telefone || "",
+        endereco: {
+          logradouro: endereco.logradouro || "",
+          numero: endereco.numero || "",
+          complemento: endereco.complemento || "",
+          bairro: endereco.bairro || "",
+          codigoMunicipio: endereco.codigoMunicipio || "",
+          uf: endereco.uf || "",
+          cep: endereco.cep || ""
+        },
+        regTrib: {
+          opSimpNac: regTrib.opSimpNac || "",
+          regApTribSN: regTrib.regApTribSN || "",
+          regEspTrib: regTrib.regEspTrib || ""
+        }
+      },
+      servico: {
+        cTribNac: servico.cTribNac || "",
+        cTribMun: servico.cTribMun || "",
+        cNBS: servico.cNBS || "",
+        cIndOp: servico.cIndOp || "",
+        cClassTrib: servico.cClassTrib || "",
+        descricao: servico.descricao || "",
+        aliquota: servico.aliquota || "",
+        tribISSQN: servico.tribISSQN || "",
+        tpRetISSQN: servico.tpRetISSQN || "",
+        localPrestacao: servico.localPrestacao || ""
+      },
+      tomador: {
+        documento: envelope.tomador?.documento || "",
+        nome: envelope.tomador?.nome || "",
+        email: envelope.tomador?.email || ""
+      }
+    };
+  }
   async function processarPreenchimentoNFS(dados) {
     try {
       console.log(`${MODULO}: Iniciando preenchimento da DPS`);
-      const resultadoConfig = await obterConfiguracaoFiscal();
-      if (!resultadoConfig.ok || !resultadoConfig.configuracao) {
-        throw new Error(
-          resultadoConfig.erro || "Configuração fiscal não disponível. Abra o MyShift, faça login e salve a configuração fiscal antes de preencher."
-        );
+      const envelope = await resolverDadosEmissao(dados);
+      let configuracao;
+      if (envelope) {
+        configuracao = configuracaoDeEnvelope(envelope);
+        estado.dadosEmissao = envelope;
+      } else {
+        const resultadoConfig = await obterConfiguracaoFiscal();
+        if (!resultadoConfig.ok || !resultadoConfig.configuracao) {
+          throw new Error(
+            resultadoConfig.erro || "Configuração fiscal não disponível. Abra o MyShift, faça login e use Emitir nota antes de preencher."
+          );
+        }
+        configuracao = resultadoConfig.configuracao;
+        estado.dadosEmissao = null;
       }
-      const configuracao = resultadoConfig.configuracao;
       estado.configuracaoFiscal = configuracao;
       estado.iniecaoAtiva = true;
       injetarEstilos();
@@ -612,7 +737,9 @@
       let valor = "";
       switch (nomeCampo) {
         case "cnpj":
-          valor = validators.formatarCNPJParaEmissor(cfg.cnpj || "");
+          valor = validators.formatarCNPJParaEmissor(
+            cfg.prestador?.documento || cfg.prestador?.cnpj || ""
+          );
           break;
         case "razaoSocial":
           valor = cfg.prestador?.razaoSocial || "";
@@ -663,30 +790,55 @@
       cTribNac: "cTribNac",
       cTribMun: "cTribMun",
       cNBS: "cNBS",
+      cIndOp: "cIndOp",
+      cClassTrib: "cClassTrib",
       descricao: "descricaoServico",
-      aliquota: "aliquota"
+      aliquota: "aliquota",
+      tribISSQN: "tribISSQN",
+      tpRetISSQN: "tpRetISSQN",
+      localPrestacao: "localPrestacao"
     };
     for (const [campoDOM, nomeCampo] of Object.entries(servicoPrefixos)) {
       const el = campos.get(nomeCampo);
       if (!el) continue;
       let valor = "";
       switch (nomeCampo) {
-        case "cTribNac":
-          valor = validators.validarCTribNac(cfg.servico?.cTribNac || "040101") ? cfg.servico?.cTribNac || "040101" : "";
+        case "cTribNac": {
+          const codigo = String(cfg.servico?.cTribNac || "").replace(/\D/g, "");
+          valor = validators.validarCTribNac(codigo).valido ? codigo : "";
           break;
+        }
         case "cTribMun":
-          valor = cfg.servico?.cTribMun || "001";
+          valor = String(cfg.servico?.cTribMun || "").replace(/\D/g, "");
           break;
-        case "cNBS":
-          valor = validators.validarCNBS(cfg.servico?.cNBS || "123012200") ? cfg.servico?.cNBS || "123012200" : "";
+        case "cNBS": {
+          const codigo = String(cfg.servico?.cNBS || "").replace(/\D/g, "");
+          valor = validators.validarCNBS(codigo).valido ? codigo : "";
+          break;
+        }
+        case "cIndOp":
+          valor = String(cfg.servico?.cIndOp || "").replace(/\D/g, "");
+          break;
+        case "cClassTrib":
+          valor = String(cfg.servico?.cClassTrib || "").replace(/\D/g, "");
           break;
         case "descricaoServico":
-          valor = validators.formatarDescricaoServico(
-            cfg.servico?.descricao || "Serviços médicos especializados"
-          );
+          valor = validators.formatarDescricaoServico(cfg.servico?.descricao || "");
           break;
-        case "aliquota":
-          valor = validators.validarAliquotaEmissor(cfg.servico?.aliquota) || "";
+        case "aliquota": {
+          const aliquota = String(cfg.servico?.aliquota || "").trim();
+          const validacao = validators.validarAliquotaEmissor(aliquota);
+          valor = aliquota && validacao.valido ? aliquota.replace(",", ".") : "";
+          break;
+        }
+        case "tribISSQN":
+          valor = validators.validarTribISSQNEmissor(cfg.servico?.tribISSQN).valido ? String(cfg.servico?.tribISSQN).trim() : "";
+          break;
+        case "tpRetISSQN":
+          valor = String(cfg.servico?.tpRetISSQN || "").trim();
+          break;
+        case "localPrestacao":
+          valor = String(cfg.servico?.localPrestacao || "").replace(/\D/g, "");
           break;
       }
       if (valor !== "") {
@@ -712,13 +864,13 @@
       let valor = "";
       switch (nomeCampo) {
         case "serie":
-          valor = cfg.serie || "1";
+          valor = String(cfg.serie || "").trim();
           break;
         case "numeroDps":
-          valor = String(cfg.proximoNumeroDps || 1);
+          valor = String(cfg.proximoNumeroDps || cfg.numeroDps || "").trim();
           break;
         case "ambiente":
-          valor = cfg.ambiente === "producao" ? "1" : "2";
+          valor = cfg.ambiente === "producao" ? "1" : cfg.ambiente === "homologacao" ? "2" : "";
           break;
       }
       if (valor !== "") {
@@ -744,9 +896,11 @@
         if (!el) continue;
         let valor = "";
         switch (nomeCampo) {
-          case "documento":
-            valor = validators.formatarCPFParaEmissor(cfg.tomador.documento);
+          case "documento": {
+            const digitos = String(cfg.tomador.documento || "").replace(/\D/g, "");
+            valor = digitos.length === 14 ? validators.formatarCNPJParaEmissor(digitos) : validators.formatarCPFParaEmissor(digitos);
             break;
+          }
           case "nome":
             valor = cfg.tomador.nome || "";
             break;
