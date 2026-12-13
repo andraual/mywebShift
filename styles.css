@@ -278,7 +278,12 @@
             grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
             gap: 18px;
             width: 100%;
-            max-width: 680px;
+            max-width: 1000px;
+        }
+        /* Contador vê apenas Financeiro; evita um card esticado em 1000px. */
+        .main-btns.main-btns-contador {
+            max-width: 240px;
+            grid-template-columns: minmax(0, 1fr);
         }
         /* Cards da tela inicial (paridade com o app) */
         .main-btn {
@@ -356,6 +361,9 @@
                 grid-template-columns: 1fr;
                 gap: 16px;
                 width: 100%;
+            }
+            .main-btns.main-btns-contador {
+                max-width: 100%;
             }
             .main-btn {
                 min-width: 100%;
@@ -1741,9 +1749,56 @@ body.dark-theme .fiscal-banner-perigo {
 }
 
 /* --- Seção NFS-e (conferência + preenchimento assistido) --- */
+#nfse #formFiscalConfig {
+    display: block;
+}
 #nfse h3 {
     margin: 0 0 10px;
     font-size: 16px;
+}
+/* Garante o espaçamento dos títulos fiscais mesmo aninhados em #nfse. */
+#nfse #fiscal h3 {
+    margin: 24px 0 12px;
+    font-size: 16px;
+}
+.nfse-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 22px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #f0dce6;
+}
+.nfse-tab {
+    width: auto;
+    background: transparent;
+    color: #8a4460;
+    border: 1px solid #f0cfe0;
+    border-radius: 999px;
+    padding: 9px 16px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.2;
+    box-shadow: none;
+    opacity: 1;
+}
+.nfse-tab:hover {
+    background: #fff0f6;
+    color: var(--primary-dark);
+    opacity: 1;
+}
+.nfse-tab.active {
+    background: linear-gradient(90deg, var(--primary-light) 0%, var(--primary) 100%);
+    color: #fff;
+    border-color: transparent;
+    box-shadow: 0 6px 16px rgba(255,77,148,0.24);
+}
+.nfse-tab:focus-visible {
+    outline: 2px solid var(--primary-dark);
+    outline-offset: 2px;
+}
+.nfse-panel {
+    min-width: 0;
 }
 .nfse-card {
     background: #fff;
@@ -1855,6 +1910,23 @@ body.dark-theme .fiscal-banner-perigo {
     font-size: 12px;
     margin-top: 4px;
 }
+body.dark-theme .nfse-tabs {
+    border-bottom-color: #3a2a32;
+}
+body.dark-theme .nfse-tab {
+    background: transparent;
+    color: #ffb3cc;
+    border-color: #5a3545;
+}
+body.dark-theme .nfse-tab:hover {
+    background: #3a1f2a;
+    color: #fff;
+}
+body.dark-theme .nfse-tab.active {
+    background: linear-gradient(90deg, var(--primary-light) 0%, var(--primary) 100%);
+    color: #fff;
+    border-color: transparent;
+}
 body.dark-theme .nfse-card,
 body.dark-theme .nfse-historico-item,
 body.dark-theme .nfse-captura {
@@ -1872,5 +1944,15 @@ body.dark-theme .nfse-badge {
 }
 body.dark-theme .nfse-link-btn { color: #ff8ab6; }
 @media (max-width: 640px) {
+    .nfse-tabs {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+    .nfse-tab {
+        width: 100%;
+        border-radius: 10px;
+        text-align: left;
+    }
     .nfse-resumo-grid { grid-template-columns: 1fr; }
 }

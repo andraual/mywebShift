@@ -8,14 +8,35 @@
         // Instead of destructuring, use window.Utils directly to avoid scope issues
         // This way, the functions are always accessed from the global namespace
 
+        // Alterna os painéis internos da NFS-e sem recarregar dados ou perder seleções.
+        // A implementação fica em src/nfse/tabs.js para também cuidar de teclado,
+        // tabindex e foco sem depender da inicialização do Firebase.
+        function mostrarNfseAba(aba) {
+            if (window.NfseTabs && typeof window.NfseTabs.mostrar === 'function') {
+                return window.NfseTabs.mostrar(aba);
+            }
+        }
+
+        function nfseJaCarregadaParaAlias() {
+            if (!window.NfseUI || typeof window.NfseUI.estaCarregada !== 'function') return false;
+            const user = window.firebase && window.firebase.auth ? window.firebase.auth().currentUser : null;
+            return Boolean(user && window.NfseUI.estaCarregada());
+        }
+
         // Função para navegação entre seções
         function mostrarSecao(secao) {
+            const aliasFiscal = secao === 'fiscal';
+            let abaNfse = 'emitir';
+            if (aliasFiscal) {
+                // Compatibilidade: a antiga seção fiscal agora vive dentro da NFS-e.
+                secao = 'nfse';
+                abaNfse = 'prestador';
+            }
             document.getElementById('inicio').style.display = (secao === 'inicio') ? 'flex' : 'none';
             document.getElementById('cadastro').style.display = (secao === 'cadastro') ? 'block' : 'none';
             document.getElementById('calendario').style.display = (secao === 'calendario') ? 'block' : 'none';
             document.getElementById('resumo').style.display = (secao === 'resumo') ? 'block' : 'none';
             document.getElementById('consolidado').style.display = (secao === 'consolidado') ? 'block' : 'none';
-            document.getElementById('fiscal').style.display = (secao === 'fiscal') ? 'block' : 'none';
             document.getElementById('nfse').style.display = (secao === 'nfse') ? 'block' : 'none';
             // Atualiza o calendário ao entrar na tela
             if (secao === 'calendario' && window.atualizarCalendario) {
@@ -32,11 +53,15 @@
                 setResumoDefaults();
                 carregarConsolidado();
             }
-            if (secao === 'fiscal' && window.FiscalUI) {
-                window.FiscalUI.carregar();
-            }
             if (secao === 'nfse' && window.NfseUI) {
-                window.NfseUI.carregar();
+                // O alias 'fiscal' deve preservar PDF, unidade, competência e
+                // conferência quando a NFS-e já foi carregada para o usuário atual.
+                if (!aliasFiscal || !nfseJaCarregadaParaAlias()) {
+                    window.NfseUI.carregar();
+                }
+            }
+            if (secao === 'nfse') {
+                mostrarNfseAba(abaNfse);
             }
             if (secao === 'inicio') {
                 plantaoEditandoId = null;
@@ -102,6 +127,11 @@
             if (logado) {
                 const user = firebase.auth().currentUser;
                 const isContador = user.email === 'contador@contador.com';
+
+                const menuPrincipal = document.querySelector('.main-btns');
+                if (menuPrincipal) {
+                    menuPrincipal.classList.toggle('main-btns-contador', isContador);
+                }
 
                 // Mostra apenas o botão financeiro para o contador
                 if (isContador) {
@@ -2382,6 +2412,7 @@ function renderizarGraficos(meses, unidades) {
 
         // Expose functions to window for onclick handlers in HTML
         window.mostrarSecao = mostrarSecao;
+        window.mostrarNfseAba = mostrarNfseAba;
         window.filtrarResumo = filtrarResumo;
         window.navegarResumo = navegarResumo;
         window.setResumoDefaults = setResumoDefaults;
