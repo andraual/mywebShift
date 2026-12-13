@@ -182,12 +182,25 @@ function criarAmbiente(opcoes) {
     };
 }
 
+function selecionarCompetenciaComDados(ambiente) {
+    // A competência padrão é o mês anterior; estes testes precisam de uma
+    // competência que tenha plantões carregados (2026-12 no fixture).
+    const select = ambiente.dom.getElementById('nfseCompetencia');
+    if (!select) return;
+    const opcoes = (select.children || []).map(function (opcao) { return opcao.value; });
+    if (opcoes.indexOf('2026-12') !== -1) {
+        select.value = '2026-12';
+        select.dispatch({ type: 'change', target: select });
+    }
+}
+
 test('configuração fiscal inválida impede o handoff e não envia à extensão', async () => {
     const config = configValida();
     // Remove um código fiscal obrigatório (cClassTrib) => validarConfig falha.
     config.servico.cClassTrib = '';
     const ambiente = criarAmbiente({ config: config });
     await ambiente.api.carregar();
+    selecionarCompetenciaComDados(ambiente);
 
     ambiente.dom.getElementById('nfseEmitirNota').click();
     await aguardar();
@@ -201,6 +214,7 @@ test('configuração fiscal inválida impede o handoff e não envia à extensão
 test('configuração fiscal válida permite o handoff com emissão real bloqueada', async () => {
     const ambiente = criarAmbiente({ config: configValida() });
     await ambiente.api.carregar();
+    selecionarCompetenciaComDados(ambiente);
 
     ambiente.dom.getElementById('nfseEmitirNota').click();
     await aguardar();
@@ -218,6 +232,7 @@ test('configuração fiscal válida permite o handoff com emissão real bloquead
 test('erro inesperado do validador fiscal impede a preparação da emissão', async () => {
     const ambiente = criarAmbiente({ config: configValida() });
     await ambiente.api.carregar();
+    selecionarCompetenciaComDados(ambiente);
 
     const original = global.NfsePayload.validar;
     global.NfsePayload.validar = function () {
@@ -238,6 +253,7 @@ test('erro inesperado do validador fiscal impede a preparação da emissão', as
 test('ausência de Payload.validar bloqueia a emissão com erro impeditivo', async () => {
     const ambiente = criarAmbiente({ config: configValida() });
     await ambiente.api.carregar();
+    selecionarCompetenciaComDados(ambiente);
 
     const original = global.NfsePayload.validar;
     delete global.NfsePayload.validar;
@@ -259,6 +275,7 @@ test('nenhum histórico é registrado como preenchido quando a validação falha
     config.servico.cNBS = ''; // exige cNBS quando IBS/CBS é emitido (E0322)
     const ambiente = criarAmbiente({ config: config });
     await ambiente.api.carregar();
+    selecionarCompetenciaComDados(ambiente);
 
     ambiente.dom.getElementById('nfseEmitirNota').click();
     await aguardar();
@@ -276,6 +293,7 @@ test('valores tributários existentes são preservados e enviados ao payload', a
     config.servico.tpRetISSQN = '2';
     const ambiente = criarAmbiente({ config: config });
     await ambiente.api.carregar();
+    selecionarCompetenciaComDados(ambiente);
 
     ambiente.dom.getElementById('nfseEmitirNota').click();
     await aguardar();

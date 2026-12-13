@@ -589,17 +589,53 @@
         return ano + '-' + String(mes + 1).padStart(2, '0');
     }
 
-    function renderCompetencias() {
+    // Mês anterior ao atual ("YYYY-MM"), na data local do navegador.
+    const competenciaPadrao = function () { return competenciaAnterior(); };
+
+    // Lista de competências exibida no combobox: mantém todas as competências
+    // presentes nos dados e garante a competência padrão (mês anterior) como
+    // opção, mesmo sem registros. Não cria registros nem altera dados.
+    function competenciasDoSelect(selecionada) {
         const competencias = Billing.competenciasDosGrupos ? Billing.competenciasDosGrupos(estado.grupos) : [];
-        preencherSelect('nfseCompetencia', competencias.map(function (competencia) {
+        const padrao = competenciaPadrao();
+        const extras = [];
+        [padrao, selecionada].forEach(function (valor) {
+            if (texto(valor) && competencias.indexOf(valor) === -1 && extras.indexOf(valor) === -1) {
+                extras.push(valor);
+            }
+        });
+        return competencias.concat(extras).sort(function (a, b) { return b.localeCompare(a); });
+    }
+
+    // Define a competência do estado/select apenas se ela estiver entre as
+    // opções disponíveis; caso contrário usa a competência padrão. A opção
+    // padrão sempre existe na lista, então nunca fica sem seleção válida.
+    function escolherCompetenciaInicial(selecionada) {
+        const opcoes = competenciasDoSelect(selecionada);
+        const padrao = competenciaPadrao();
+        if (!opcoes.length) {
+            estado.competencia = '';
+            return;
+        }
+        const desejada = texto(selecionada) && opcoes.indexOf(selecionada) !== -1 ? selecionada : padrao;
+        estado.competencia = desejada;
+    }
+
+    function renderCompetencias() {
+        // Só preserva a competência atual se ela existe nos dados ou é a padrão;
+        // competências removidas não devem reaparecer como opção fantasma.
+        const competencias = Billing.competenciasDosGrupos ? Billing.competenciasDosGrupos(estado.grupos) : [];
+        const atualValida = texto(estado.competencia) &&
+            (competencias.indexOf(estado.competencia) !== -1 || estado.competencia === competenciaPadrao());
+        const opcoes = competenciasDoSelect(atualValida ? estado.competencia : null);
+        preencherSelect('nfseCompetencia', opcoes.map(function (competencia) {
             return { valor: competencia, label: formatarCompetencia(competencia) };
         }), 'Nenhuma competência com plantões');
         const select = porId('nfseCompetencia');
-        if (select && competencias.length) {
-            if (competencias.indexOf(estado.competencia) === -1) estado.competencia = competencias[0];
+        escolherCompetenciaInicial(atualValida ? estado.competencia : null);
+        if (select && estado.competencia) {
             select.value = estado.competencia;
-        } else {
-            estado.competencia = '';
+            select.disabled = false;
         }
         renderUnidadesCompetencia();
     }
@@ -668,28 +704,28 @@
     }
 
     /**
-     * Aplica a competência padrão do mês anterior apenas quando:
-     *  - nenhuma competência está selecionada no estado atual (nem foi
-     *    restaurada de uma seleção manual da mesma sessão);
-     *  - a competência sugerida existe entre as competências carregadas.
+     * Seleção inicial/recarregada do combobox de competência:
+     *  - preserva a escolha manual anterior se ela ainda existir nos dados;
+     *  - caso contrário (ou sem seleção válida), usa o mês anterior.
      *
-     * Não há, no projeto, persistência de competência escolhida pelo usuário
-     * (a seleção vive apenas em memória e é restaurada via
-     * `salvarSelecaoParaRestaurar`). Por isso NÃO usamos uma marca em
-     * localStorage: uma marca permanente impediria o padrão de ser aplicado
-     * em inicializações válidas futuras, e uma escolha manual continua sendo
-     * respeitada pela restauração. Nunca sobrescreve uma seleção existente.
+     * A competência padrão faz parte da lista do combobox mesmo sem registros,
+     * portanto sempre há uma seleção válida. A escolha manual continua livre e
+     * não há persistência adicional: a seleção vive em memória e é preservada
+     * em "Atualizar dados" por `salvarSelecaoParaRestaurar`.
      */
-    function aplicarCompetenciaPadraoSeAplicavel() {
-        if (texto(estado.competencia)) return false;
-        const competencias = Billing.competenciasDosGrupos ? Billing.competenciasDosGrupos(estado.grupos) : [];
-        const sugerida = competenciaAnterior();
-        if (competencias.indexOf(sugerida) === -1) return false;
+    function selecionarCompetenciaAposCarregar(selecaoAnterior) {
+        const restaurada = tentarRestaurarSelecao(selecaoAnterior);
+        if (restaurada) return;
 
-        estado.competencia = sugerida;
-        const select = porId('nfseCompetencia');
-        if (select) select.value = sugerida;
-        return true;
+        const anterior = selecaoAnterior && selecaoAnterior.competencia;
+        const opcoes = competenciasDoSelect(anterior);
+        estado.competencia = texto(anterior) && opcoes.indexOf(anterior) !== -1
+            ? anterior
+            : competenciaPadrao();
+
+        // Reconstrói o combobox com a lista atual (inclui a competência padrão
+        // mesmo sem registros e remove competências que deixaram de existir).
+        renderCompetencias();
     }
 
     async function carregarUnidades() {
@@ -776,22 +812,8 @@
             await Promise.all([carregarUnidades(), carregarPlantoes(), carregarHistorico()]);
             estado.grupos = Billing.agruparFaturamento ? Billing.agruparFaturamento(estado.plantoes, estado.unidades) : [];
 
-            // Restaura a seleção anterior apenas se ainda existir.
-            const restaurada = tentarRestaurarSelecao(selecaoAnterior);
-
-            // Sem seleção válida, tenta a competência padrão do mês anterior
-            // (apenas se o usuário nunca escolheu/persistiu uma competência).
-            // Se o padrão não se aplicar, usa a competência mais recente.
-            if (!restaurada) {
-                const aplicouPadrao = aplicarCompetenciaPadraoSeAplicavel();
-                if (!aplicouPadrao) {
-                    const competencias = Billing.competenciasDosGrupos ? Billing.competenciasDosGrupos(estado.grupos) : [];
-                    estado.competencia = competencias.length ? competencias[0] : '';
-                    const selectComp = porId('nfseCompetencia');
-                    if (selectComp && estado.competencia) selectComp.value = estado.competencia;
-                }
-                renderUnidadesCompetencia();
-            }
+            // Preserva a escolha manual válida ou volta ao mês anterior.
+            selecionarCompetenciaAposCarregar(selecaoAnterior);
 
             renderHistorico();
             const usuarioAtual = global.firebase && global.firebase.auth ? global.firebase.auth().currentUser : null;

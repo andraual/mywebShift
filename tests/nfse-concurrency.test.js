@@ -2,11 +2,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
 
-const { criarDocumentoFake } = require('./helpers/fake-dom');
-
-const UI_PATH = path.join(__dirname, '..', 'src/nfse', 'ui.js');
+const {
+    criarGrupo,
+    criarAmbiente,
+    carregarAmbiente
+} = require('./helpers/nfse-ui-fixture.js');
 
 function diferido() {
     let resolver;
@@ -24,182 +25,14 @@ async function aguardar() {
     }
 }
 
-function criarGrupo() {
-    return {
-        chave: 'id:unidade-1|2026-12',
-        competencia: '2026-12',
-        unidadeChave: 'id:unidade-1',
-        unidadeId: 'unidade-1',
-        unidadeNome: 'Hospital Central',
-        local: 'Hospital Central',
-        valorCentavos: 120000,
-        horas: 12,
-        quantidadePlantoes: 1,
-        origemCanonica: '2026-12|id:unidade-1|p1:2026-12-02:12:120000',
-        tomador: {
-            documento: '11222333000181',
-            nome: 'Hospital Central Ltda',
-            email: 'fiscal@central.test'
-        },
-        avisos: []
-    };
-}
-
-function criarConfig(ambiente) {
-    return {
-        versao: 1,
-        ambiente: ambiente || 'homologacao',
-        serie: '1',
-        proximoNumeroDps: 1,
-        prestador: {
-            tipoInscricao: 'CNPJ',
-            cnpj: '11222333000181',
-            im: '123',
-            razaoSocial: 'Clínica Exemplo',
-            nomeFantasia: 'Clínica Exemplo'
-        },
-        servico: {
-            cTribNac: '040101',
-            cTribMun: '001',
-            cNBS: '123012200',
-            cIndOp: '100301',
-            cClassTrib: '000001',
-            descricao: 'Serviços médicos'
-        }
-    };
-}
-
-function criarAmbiente() {
-    const dom = criarDocumentoFake();
-    const grupo = criarGrupo();
-    const configA = criarConfig('homologacao');
-    const configB = criarConfig('producao');
-    const ambiente = {
-        dom,
-        grupo,
-        configA,
-        configB,
-        estado: { configAtual: configA },
-        salvas: [],
-        envelopes: [],
-        bridgeChamadas: 0
-    };
-
-    ambiente.store = {
-        criarId: async function () { return 'nfse_teste'; },
-        montarRegistro: function (uid, grupoRegistro, extras) {
-            return Object.assign({ uid: uid, grupo: grupoRegistro }, extras || {});
-        },
-        salvarRascunho: async function (db, uid, registro) {
-            ambiente.salvas.push(registro);
-            return registro;
-        },
-        listar: async function () { return ambiente.salvas.slice(); },
-        statusLabel: function (status) { return status; }
-    };
-
-    global.NfseMoney = {
-        iguais: function (a, b) { return Number(a) === Number(b); },
-        formatarBR: function (valor) { return String(valor); },
-        formatarDocumento: function (valor) { return String(valor); },
-        mascararDocumento: function (valor) { return String(valor); }
-    };
-    global.NfseBilling = {
-        agruparFaturamento: function () { return [grupo]; },
-        competenciasDosGrupos: function () { return [grupo.competencia]; },
-        gruposDaCompetencia: function () { return [grupo]; },
-        buscarGrupo: function (grupos, chave) {
-            return grupos.find(function (item) { return item.chave === chave; }) || null;
-        }
-    };
-    global.NfsePayload = {
-        validarTomador: function () { return []; },
-        // Resultado válido: estes testes avaliam concorrência, não a validação fiscal.
-        validar: function () { return { valido: true, erros: [], avisos: [] }; },
-        montarPayloadAgente: function (config, grupoSelecionado) {
-            return {
-                versao: 1,
-                competencia: grupoSelecionado.competencia,
-                prestador: { documento: config.prestador.cnpj, nome: config.prestador.razaoSocial },
-                tomador: grupoSelecionado.tomador,
-                servico: config.servico,
-                valores: { servicoCentavos: grupoSelecionado.valorCentavos }
-            };
-        }
-    };
-    global.NfseEmissionStore = ambiente.store;
-    global.FiscalConfig = {
-        carregar: function () { return ambiente.estado.configAtual; }
-    };
-    global.FiscalValidators = {
-        validarPrestador: function () { return { valido: true, erros: [], avisos: [] }; }
-    };
-    global.NfseExtensionBridge = {
-        prepararEmissao: async function (dados) {
-            ambiente.bridgeChamadas += 1;
-            ambiente.envelopes.push(dados);
-            return {
-                ok: true,
-                status: 'preenchido',
-                preenchidos: ['cnpj', 'razaoSocial'],
-                naoEncontrados: [],
-                falhas: []
-            };
-        }
-    };
-    global.Utils = {
-        escaparHtml: function (valor) { return String(valor == null ? '' : valor); }
-    };
-    global.firebase = {
-        auth: function () {
-            return {
-                currentUser: { uid: 'uid-teste' },
-                onAuthStateChanged: function () {}
-            };
-        },
-        firestore: function () {
-            return {
-                collection: function (nome) {
-                    if (nome === 'users') {
-                        return {
-                            doc: function () {
-                                return {
-                                    collection: function () {
-                                        return { get: async function () { return { docs: [] }; } };
-                                    }
-                                };
-                            }
-                        };
-                    }
-                    return {
-                        where: function () {
-                            return { get: async function () { return { docs: [] }; } };
-                        }
-                    };
-                },
-                FieldValue: {
-                    serverTimestamp: function () { return { __timestamp: true }; }
-                }
-            };
-        }
-    };
-
-    global.document = dom;
-    global.window = globalThis;
-    delete global.NfseUI;
-    delete require.cache[require.resolve(UI_PATH)];
-    require(UI_PATH);
-    ambiente.api = global.NfseUI;
-    return ambiente;
-}
-
-async function carregarAmbiente(ambiente) {
-    await ambiente.api.carregar();
-    return ambiente;
-}
 
 test('Emitir nota envia o envelope calculado e deixa a confirmação manual', async () => {
     const ambiente = await carregarAmbiente(criarAmbiente());
+    // A competência padrão é o mês anterior; seleciona explicitamente o grupo
+    // de 2026-12 para testar a emissão desse faturamento.
+    const select = ambiente.dom.getElementById('nfseCompetencia');
+    select.value = '2026-12';
+    select.dispatch({ type: 'change', target: select });
     ambiente.dom.getElementById('nfseEmitirNota').click();
     await aguardar();
 
