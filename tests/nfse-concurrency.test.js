@@ -114,6 +114,8 @@ function criarAmbiente() {
     };
     global.NfsePayload = {
         validarTomador: function () { return []; },
+        // Resultado válido: estes testes avaliam concorrência, não a validação fiscal.
+        validar: function () { return { valido: true, erros: [], avisos: [] }; },
         montarPayloadAgente: function (config, grupoSelecionado) {
             return {
                 versao: 1,
